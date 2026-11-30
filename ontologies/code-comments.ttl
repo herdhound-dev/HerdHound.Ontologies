@@ -1,0 +1,232 @@
+# Code comments: how comments are structured and which kinds are allowed.
+#
+# The forbidden and discouraged kinds are matched against the NEW text of
+# Write / Edit / MultiEdit / NotebookEdit calls on code files only (Markdown,
+# plain text and JSON are left alone). Text in old_string never triggers a rule.
+# Regexes are Rust regex syntax over the compact tool-input JSON (a newline in
+# the file is a backslash and an n there). Turtle doubles every backslash.
+
+@prefix hh:   <https://herdhound.dev/ns#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix cmt:  <https://herdhound.dev/ontology/code-comments#> .
+
+# ---------------------------------------------------------------------------
+# Root
+# ---------------------------------------------------------------------------
+
+cmt:CodeComment a owl:Class ;
+    rdfs:label "Code comment" ;
+    rdfs:comment "Text in source code that the compiler or interpreter ignores. A comment must earn its place: it says WHY, or documents a contract, never WHAT the next line does or HOW the code got here." .
+
+# ---------------------------------------------------------------------------
+# Structure: the forms a comment takes
+# ---------------------------------------------------------------------------
+
+cmt:LineComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Line comment" ;
+    rdfs:comment "Runs to the end of the line: //, #, --, ;, %, ', REM. Default form for short notes. Put it on its own line above the code it explains; trailing comments only for short qualifiers on a single statement." .
+
+cmt:BlockComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Block comment" ;
+    rdfs:comment "Delimited: /* */, <!-- -->, (* *), {- -}, <# #>, --[[ ]]. Use for multi-line explanations and license headers; do not use it to disable code." .
+
+cmt:DocComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Doc comment" ;
+    rdfs:comment "Attached to a declaration and read by tooling: /** */ (JSDoc, Javadoc, KDoc), /// and //! (Rust, C#), Python docstrings, PowerShell comment-based help, Haskell -- |. Follow the language's own doc format (summary line, then params, returns, errors/throws, examples)." .
+
+# ---------------------------------------------------------------------------
+# Purpose: allowed kinds (no matchers; they describe what to write instead)
+# ---------------------------------------------------------------------------
+
+cmt:AllowedComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Allowed comment" ;
+    rdfs:comment "The only kinds of comments agents may write." .
+
+cmt:DecisionRecord rdfs:subClassOf cmt:AllowedComment ;
+    rdfs:label "Decision record" ;
+    rdfs:comment "Logs a decision: what was chosen, why, and what was ruled out or what constraint forces it. Link the issue, spec or upstream bug when there is one. Example: '// Retry 3 times, not forever: the payment API double-charges on timeouts (PAY-212).'" .
+
+cmt:ApiDocComment rdfs:subClassOf cmt:AllowedComment , cmt:DocComment ;
+    rdfs:label "API doc comment" ;
+    rdfs:comment "Documents the contract of a public declaration: purpose, parameters, return value, errors, invariants, examples. Describes behaviour, not implementation history." .
+
+cmt:LicenseHeader rdfs:subClassOf cmt:AllowedComment , cmt:BlockComment ;
+    rdfs:label "License header" ;
+    rdfs:comment "Copyright and SPDX-License-Identifier lines at the top of a file, copied verbatim from the project's existing headers." .
+
+cmt:ToolDirective rdfs:subClassOf cmt:AllowedComment ;
+    rdfs:label "Tool directive" ;
+    rdfs:comment "A comment that a tool reads rather than a person: shebang, encoding line, #region, // @ts-check, prettier-ignore, go:generate, build tags, type annotations in comments." .
+
+cmt:SuppressionComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Suppression comment" ;
+    rdfs:comment "Silences a linter, type checker, compiler warning or coverage tool for a line, block or file." .
+
+cmt:JustifiedSuppression rdfs:subClassOf cmt:AllowedComment , cmt:SuppressionComment ;
+    rdfs:label "Justified suppression" ;
+    rdfs:comment "A suppression that names the exact rule and gives the reason on the same line: '// eslint-disable-next-line no-console -- CLI output is the product', '# type: ignore[attr-defined]  # stub lacks .foo, see typeshed#123', '#[allow(dead_code, reason = \"used by FFI\")]', '//nolint:errcheck // close error is irrelevant on a read-only file'." .
+
+# ---------------------------------------------------------------------------
+# Purpose: forbidden and discouraged kinds (matchers further down)
+# ---------------------------------------------------------------------------
+
+cmt:ForbiddenComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Forbidden comment" ;
+    rdfs:comment "Kinds that are blocked: they record no decision and rot." .
+
+cmt:DiscouragedComment rdfs:subClassOf cmt:CodeComment ;
+    rdfs:label "Discouraged comment" ;
+    rdfs:comment "Kinds that are flagged but not blocked, because their detection is heuristic." .
+
+cmt:UnjustifiedSuppression rdfs:subClassOf cmt:SuppressionComment .
+
+# ---------------------------------------------------------------------------
+# Edits to source files, grouped by comment syntax
+# ---------------------------------------------------------------------------
+
+cmt:SourceEdit a owl:Class ;
+    rdfs:label "Source file edit" ;
+    rdfs:comment "A Write, Edit, MultiEdit or NotebookEdit on a code file. Its subclasses say which comment syntax that file uses." .
+
+# ---------------------------------------------------------------------------
+# Comment syntax by language (no rules; shows which syntax a file uses)
+# ---------------------------------------------------------------------------
+
+cmt:CStyleSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "C-style comments" ;
+    rdfs:comment "// line, /* block */, /** doc */ (JSDoc, Javadoc, KDoc, Doxygen), /// doc (Rust, C#, Swift), //! inner doc (Rust)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.js" , "**/*.mjs" , "**/*.cjs" , "**/*.jsx" , "**/*.ts" , "**/*.mts" , "**/*.cts" , "**/*.tsx" , "**/*.vue" , "**/*.svelte" , "**/*.astro" , "**/*.java" , "**/*.kt" , "**/*.kts" , "**/*.scala" , "**/*.groovy" , "**/*.gradle" , "**/*.c" , "**/*.h" , "**/*.cc" , "**/*.cpp" , "**/*.cxx" , "**/*.hpp" , "**/*.hh" , "**/*.hxx" , "**/*.m" , "**/*.mm" , "**/*.cs" , "**/*.go" , "**/*.rs" , "**/*.swift" , "**/*.dart" , "**/*.php" , "**/*.zig" , "**/*.sol" , "**/*.proto" , "**/*.css" , "**/*.scss" , "**/*.sass" , "**/*.less" , "**/*.jsonc" , "**/*.json5" , "**/*.prisma" .
+
+cmt:HashSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Hash comments" ;
+    rdfs:comment "# line; Python docstrings \"\"\"...\"\"\"; PowerShell <# block #> and .SYNOPSIS help; Ruby =begin/=end; Perl POD." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.py" , "**/*.pyi" , "**/*.pyw" , "**/*.rb" , "**/*.rake" , "**/*.sh" , "**/*.bash" , "**/*.zsh" , "**/*.fish" , "**/*.ps1" , "**/*.psm1" , "**/*.psd1" , "**/*.pl" , "**/*.pm" , "**/*.r" , "**/*.jl" , "**/*.ex" , "**/*.exs" , "**/*.tf" , "**/*.hcl" , "**/*.nix" , "**/*.yaml" , "**/*.yml" , "**/*.toml" , "**/*.cmake" , "**/*.mk" , "**/*.graphql" , "**/*.gql" , "**/*.conf" , "**/*.cfg" .
+
+cmt:DashDashSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Double-dash comments" ;
+    rdfs:comment "-- line (SQL, Lua, Haskell, Elm); --[[ block ]] (Lua); {- block -} and -- | doc (Haskell); /* block */ (SQL)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.sql" , "**/*.lua" , "**/*.hs" , "**/*.elm" .
+
+cmt:MarkupSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Markup comments" ;
+    rdfs:comment "<!-- block --> only; never nest them and never put -- inside." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.html" , "**/*.htm" , "**/*.xml" , "**/*.xaml" , "**/*.svg" , "**/*.csproj" , "**/*.vcxproj" , "**/*.props" , "**/*.targets" .
+
+cmt:SemicolonSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Semicolon comments" ;
+    rdfs:comment "; line (INI, assembly); ;; and ;;; by convention in Lisps; #_ form-discard and (comment ...) in Clojure." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.clj" , "**/*.cljs" , "**/*.cljc" , "**/*.edn" , "**/*.lisp" , "**/*.el" , "**/*.scm" , "**/*.rkt" , "**/*.ini" , "**/*.asm" , "**/*.s" .
+
+cmt:PercentSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Percent comments" ;
+    rdfs:comment "% line (TeX, Erlang); %% doc/section in Erlang." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.tex" , "**/*.sty" , "**/*.erl" , "**/*.hrl" .
+
+cmt:MLSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "ML-style comments" ;
+    rdfs:comment "(* block *) (OCaml, F#, Pascal); F# also // line and /// doc." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.ml" , "**/*.mli" , "**/*.fs" , "**/*.fsx" , "**/*.fsi" , "**/*.pas" .
+
+cmt:BatchSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Batch comments" ;
+    rdfs:comment "REM line, or :: line outside parenthesised blocks." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.bat" , "**/*.cmd" .
+
+cmt:VBSyntax rdfs:subClassOf cmt:SourceEdit ;
+    rdfs:label "Visual Basic comments" ;
+    rdfs:comment "' line, ''' XML doc." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchPath "**/*.vb" , "**/*.bas" .
+
+# ---------------------------------------------------------------------------
+# Forbidden kinds (deny). Matchers look only at the NEW text of a code file.
+# ---------------------------------------------------------------------------
+
+cmt:TaskMarker rdfs:subClassOf cmt:ForbiddenComment ;
+    rdfs:label "Task marker" ;
+    rdfs:comment "TODO, FIXME, TBD, HACK, XXX, KLUDGE in a comment: unfinished work parked in code." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:(?:\\s|\\\\t)*(?://|\\*|;+|%+|::|REM\\s)|(?:[^\"\\\\]|\\\\[^nr])*?(?:(?:[^:]|^)//|/\\*|<!--|#|--\\s|\\{-|\\(\\*))(?:[^\"\\\\]|\\\\[^nr])*?\\b(?:(?i:todo|fixme|tbd)|HACK|XXX|KLUDGE)\\b" .
+
+cmt:ProvisionalComment rdfs:subClassOf cmt:ForbiddenComment ;
+    rdfs:label "Provisional comment" ;
+    rdfs:comment "Says something is temporary or uncertain without recording a decision: 'temporary fix', 'for now', 'quick hack', 'remove later', 'not sure why'." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:(?:\\s|\\\\t)*(?://|\\*|;+|%+|::|REM\\s)|(?:[^\"\\\\]|\\\\[^nr])*?(?:(?:[^:]|^)//|/\\*|<!--|#|--\\s|\\{-|\\(\\*))(?:[^\"\\\\]|\\\\[^nr])*?(?i:\\b(?:temp(?:orary|orarily)?\\s+(?:fix|solution|workaround|hack|patch|code|change)|quick\\s+(?:fix|hack|and\\s+dirty)|for\\s+now|for\\s+the\\s+time\\s+being|band-?aid|stop-?gap|kludge|hacky|dirty\\s+(?:fix|hack)|(?:remove|delete|clean\\s+up|revisit|fix|refactor)\\s+(?:this\\s+|it\\s+)?(?:later|eventually|soon|someday)|should\\s+(?:probably\\s+)?be\\s+(?:fixed|replaced|removed|cleaned)|not\\s+ideal|until\\s+we\\s+(?:fix|have|get|find)|(?:seems|appears)\\s+to\\s+work|don\\x27t\\s+know\\s+why|not\\s+sure\\s+(?:why|if))\\b)" .
+
+cmt:AssistantChatter rdfs:subClassOf cmt:ForbiddenComment ;
+    rdfs:label "Assistant chatter" ;
+    rdfs:comment "Talks to the user or about the assistant: 'as requested', 'I've added', 'here is the', 'generated by Claude'." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:(?:\\s|\\\\t)*(?://|\\*|;+|%+|::|REM\\s)|(?:[^\"\\\\]|\\\\[^nr])*?(?:(?:[^:]|^)//|/\\*|<!--|#|--\\s|\\{-|\\(\\*))(?:[^\"\\\\]|\\\\[^nr])*?(?i:\\b(?:as\\s+an\\s+ai|as\\s+requested|as\\s+you\\s+(?:asked|requested|wanted)|per\\s+your\\s+request|note\\s+to\\s+(?:the\\s+)?user|i\\x27ve|i\\s+(?:have\\s+)?(?:added|changed|updated|fixed|removed|modified|implemented)|let\\s+me|we\\s+now|here(?:\\x27s|\\s+is)\\s+the|hope\\s+this\\s+helps|feel\\s+free\\s+to|don\\x27t\\s+forget\\s+to|(?:generated|written|created)\\s+(?:by|with)\\s+(?:claude|chatgpt|copilot|gpt|an?\\s+ai|ai)|claude\\s+code)\\b)" .
+
+cmt:ChangelogComment rdfs:subClassOf cmt:ForbiddenComment ;
+    rdfs:label "Changelog comment" ;
+    rdfs:comment "Narrates the edit history: 'Changed X to Y', 'Fixed bug', 'previously', 'now uses', 'old implementation'. That belongs in the commit message." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:(?:\\s|\\\\t)*(?://|\\*|;+|%+|::|REM\\s)|(?:[^\"\\\\]|\\\\[^nr])*?(?:(?:[^:]|^)//|/\\*|<!--|#|--\\s|\\{-|\\(\\*))(?:\\s|\\\\t)*(?i:(?:changed|updated|modified|added|removed|deleted|fixed|refactored|replaced|moved|renamed|reverted|switched|tweaked|adjusted|edited)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:(?:\\s|\\\\t)*(?://|\\*|;+|%+|::|REM\\s)|(?:[^\"\\\\]|\\\\[^nr])*?(?:(?:[^:]|^)//|/\\*|<!--|#|--\\s|\\{-|\\(\\*))(?:[^\"\\\\]|\\\\[^nr])*?(?i:\\b(?:previously|was\\s+(?:changed|updated|removed|added|replaced|renamed)|now\\s+(?:uses|returns|handles|supports|calls|accepts)|instead\\s+of\\s+the\\s+old|(?:old|new|original|previous)\\s+(?:code|version|implementation|logic|behaviou?r)|changed\\s+(?:from|to)|bug\\s?fix(?:ed)?|fixed\\s+(?:a\\s+|the\\s+)?bug)\\b)" .
+
+# ---------------------------------------------------------------------------
+# Discouraged kinds (warn). Heuristic matchers, so they never block.
+# ---------------------------------------------------------------------------
+
+cmt:CommentedOutCode rdfs:subClassOf cmt:DiscouragedComment ;
+    rdfs:label "Commented-out code" ;
+    rdfs:comment "A comment line that is code: '// const x = f();', '# print(x)'. Delete it; git keeps the history." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?://+|#+|--)(?:\\s|\\\\t)*(?:(?:const|let|var|function|def|class|import|export|return|await|async|public|private|protected|static|fn|pub|use|impl|struct|enum|interface|func|package|local|elif|else)\\b|(?:if|for|while|switch|catch)\\s*\\(|(?:print|console\\.\\w+|System\\.out\\.\\w+|fmt\\.\\w+|println!?|printf|log\\.\\w+|logger\\.\\w+)\\s*\\(|[A-Za-z_$][\\w.$\\[\\]]*\\s*(?:[-+*/]?=[^=]|\\())(?:[^\"\\\\]|\\\\[^nr])*?(?:[;{}(),\\[\\]:]|=>)(?:\\s|\\\\t)*(?:\\*/|-->)?(?:\\s|\\\\t)*(?:\\\\r)?(?:\\\\n|\")" .
+
+cmt:BannerComment rdfs:subClassOf cmt:DiscouragedComment ;
+    rdfs:label "Banner comment" ;
+    rdfs:comment "Decorative dividers: '// ========', '##########', '/*******'." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?://+|#+|/\\*+|<!--|--|;+|%+)(?:\\s|\\\\t)*[=*#~_+\\-/]{5,}" .
+
+cmt:UnjustifiedSuppression rdfs:subClassOf cmt:DiscouragedComment ;
+    rdfs:label "Suppression without a reason" ;
+    rdfs:comment "Silences a linter, type checker or coverage tool with nothing after the directive: '// eslint-disable-next-line', '# type: ignore', '#[allow(dead_code)]', '// @ts-ignore'." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|fsi|vb|go|rs|swift|dart|php|zig|sol|proto|css|scss|sass|less|py|pyi|pyw|ipynb|rb|rake|sh|bash|zsh|fish|ps1|psm1|psd1|pl|pm|r|jl|ex|exs|erl|hrl|hs|elm|ml|mli|clj|cljs|cljc|edn|lisp|el|scm|rkt|lua|sql|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cmake|mk|bat|cmd|tex|sty|html|htm|xml|xaml|svg|csproj|vcxproj|props|targets|jsonc|json5|graphql|gql|prisma)|Dockerfile|Makefile|Jenkinsfile|Rakefile|Gemfile|Vagrantfile|CMakeLists\\.txt)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:[^\"\\\\]|\\\\[^nr])*?(?:eslint-disable(?:-next-line|-line)?(?:\\s+[\\w@][\\w@/,\\-]*)*|@ts-(?:ignore|expect-error|nocheck)|#\\s*noqa(?::\\s*[A-Z]+\\d+(?:\\s*,\\s*[A-Z]+\\d+)*)?|#\\s*type:\\s*ignore(?:\\[[\\w\\-, ]+\\])?|#\\s*pyright:\\s*ignore(?:\\[[\\w, ]+\\])?|#\\s*pylint:\\s*disable=[\\w\\-]+(?:\\s*,\\s*[\\w\\-]+)*|#\\s*nosec(?:\\s+B\\d+(?:,B\\d+)*)?|#\\s*pragma:\\s*no\\s*cover|#\\s*shellcheck\\s+disable=[\\w,]+|#\\s*rubocop:(?:disable|todo)\\s+[\\w/]+(?:\\s*,\\s*[\\w/]+)*|#!?\\[(?:allow|expect)\\(\\s*[\\w:]+(?:\\s*,\\s*[\\w:]+)*\\s*\\)\\]|//\\s*nolint(?::[\\w,\\-]+)?|NOLINT(?:NEXTLINE|BEGIN)?(?:\\([\\w,.\\-*]+\\))?|NOSONAR|#\\s*pragma\\s+warning\\s+disable(?:\\s+[\\w,]+)*|istanbul\\s+ignore\\s+(?:next|if|else|file)|(?:deno-lint-ignore|deno-lint-ignore-file)(?:\\s+[\\w\\-]+)*|swiftlint:disable(?::next|:this|:previous)?(?:\\s+\\w+)*|noinspection\\s+\\w+)(?:\\s|\\\\t)*(?:\\*/|-->)?(?:\\s|\\\\t)*(?:\\\\r)?(?:\\\\n|\")" .
+
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
+
+cmt:NoTaskMarkers a hh:Rule ; hh:appliesTo cmt:TaskMarker ; hh:severity "deny" ;
+    hh:message "No TODO/FIXME/TBD/HACK/XXX comments. Finish the work now, or leave the code without the marker and tell the user what is still open. If the marker was already in the file, remove it from your new text (keep it out of the edited range, or resolve it)." ;
+    hh:seeAlso cmt:DecisionRecord .
+
+cmt:NoProvisionalComments a hh:Rule ; hh:appliesTo cmt:ProvisionalComment ; hh:severity "deny" ;
+    hh:message "Comments like 'temporary fix', 'for now', 'quick hack', 'remove later' or 'not sure why' record no decision. Rewrite it as a decision record: what was chosen, why, and what would let it change (link the issue or upstream bug). If you cannot say why, ask the user instead of commenting." ;
+    hh:seeAlso cmt:DecisionRecord .
+
+cmt:NoAssistantChatter a hh:Rule ; hh:appliesTo cmt:AssistantChatter ; hh:severity "deny" ;
+    hh:message "Comments must not talk to the user or about the assistant ('as requested', 'I've added', 'here is the', 'generated by Claude'). Say it in your reply instead; keep only comments a future maintainer needs." ;
+    hh:seeAlso cmt:AllowedComment .
+
+cmt:NoChangelogComments a hh:Rule ; hh:appliesTo cmt:ChangelogComment ; hh:severity "deny" ;
+    hh:message "Do not narrate edits in comments ('changed X to Y', 'fixed bug', 'previously', 'now uses'). The history goes in the commit message. Describe the code as it is now, or record the decision behind it." ;
+    hh:seeAlso cmt:DecisionRecord .
+
+cmt:WarnCommentedOutCode a hh:Rule ; hh:appliesTo cmt:CommentedOutCode ; hh:severity "warn" ;
+    hh:message "This looks like commented-out code. Delete dead code; git keeps the history. If it is a usage example, put it in a doc comment's example section instead." ;
+    hh:seeAlso cmt:ApiDocComment .
+
+cmt:WarnBanners a hh:Rule ; hh:appliesTo cmt:BannerComment ; hh:severity "warn" ;
+    hh:message "No decorative banner or divider comments. If a file needs sections, split it into modules or use the language's region marker." ;
+    hh:seeAlso cmt:ToolDirective .
+
+cmt:WarnUnjustifiedSuppression a hh:Rule ; hh:appliesTo cmt:UnjustifiedSuppression ; hh:severity "warn" ;
+    hh:message "A suppression needs the exact rule name and a reason on the same line (eslint: '-- reason'; Rust: reason = \"...\"; others: a trailing comment). Prefer fixing the code; if you suppress, say why fixing is not possible." ;
+    hh:seeAlso cmt:JustifiedSuppression .

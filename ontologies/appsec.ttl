@@ -1,0 +1,285 @@
+# Application security: OWASP-style flaws in any programming language.
+#
+# Matched against the NEW text of code, template and config files (not docs).
+# Clear vulnerabilities are denied; patterns that are often fine in context warn.
+# Hard-coded secrets are in iac.ttl, logged secrets in secrets.ttl, eval/exec in
+# clean-code.ttl. Regexes are Rust regex syntax over the compact tool-input JSON.
+
+@prefix hh:     <https://herdhound.dev/ns#> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix appsec: <https://herdhound.dev/ontology/appsec#> .
+
+appsec:SecurityFlaw a owl:Class ;
+    rdfs:label "Security flaw" ;
+    rdfs:comment "Code that an attacker can exploit. Categories follow the OWASP Top 10." .
+
+appsec:BrokenAccessControl rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Broken access control" ;
+    rdfs:comment "Users can act outside their permissions: CORS, CSRF, open redirects, path traversal, mass assignment." .
+appsec:CryptographicFailure rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Cryptographic failure" ;
+    rdfs:comment "Data protected weakly or not at all: TLS validation, password hashing, weak algorithms, bad randomness." .
+appsec:Injection rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Injection" ;
+    rdfs:comment "Untrusted data interpreted as code or query: SQL, NoSQL, OS commands, HTML/JS." .
+appsec:SecurityMisconfiguration rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Security misconfiguration" ;
+    rdfs:comment "Unsafe defaults or settings: XML entities, cookies, debug output." .
+appsec:AuthenticationFailure rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Authentication failure" ;
+    rdfs:comment "Identity not verified properly: token validation switched off." .
+appsec:IntegrityFailure rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Software and data integrity failure" ;
+    rdfs:comment "Untrusted data that can change program behaviour: unsafe deserialization." .
+appsec:SsrfFailure rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Server-side request forgery" ;
+    rdfs:comment "The server fetches URLs an attacker chooses." .
+appsec:MemorySafetyFailure rdfs:subClassOf appsec:SecurityFlaw ; rdfs:label "Memory safety failure" ;
+    rdfs:comment "Buffer overflows and format-string bugs in C, C++ and Objective-C." .
+
+appsec:SecuritySafeguard a owl:Class ;
+    rdfs:label "Security safeguard" ;
+    rdfs:comment "The safe pattern to use instead. Rule messages point here." .
+
+appsec:ParameterizedQuery rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Parameterized query" ;
+    rdfs:comment "Values go in as parameters: @p / $1 / ? / :name placeholders, Dapper anonymous objects, EF FromSql / SqlQuery / ExecuteSql with FormattableString, tagged SQL templates (Prisma $queryRaw, sql``), SQLAlchemy text() with bindparams, JDBC PreparedStatement. Identifiers that must vary come from an allow list." .
+appsec:SafeProcessCall rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Safe process call" ;
+    rdfs:comment "Run the program directly with an argument list and no shell: subprocess.run([...]), execFile/spawn without shell, ProcessStartInfo.ArgumentList, exec.Command(name, args...), ProcessBuilder(list). Validate arguments against an allow list." .
+appsec:ValidatedTls rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Validated TLS" ;
+    rdfs:comment "Keep default certificate and host-name validation. For private CAs, add the CA to the trust store or pin it; for local development, use a trusted dev certificate (dotnet dev-certs https --trust, mkcert)." .
+appsec:AdaptivePasswordHash rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Adaptive password hash" ;
+    rdfs:comment "Argon2id, scrypt, bcrypt or PBKDF2 with 600,000+ iterations and a per-user salt: ASP.NET Core PasswordHasher, Spring PasswordEncoder, Django/Werkzeug hashers, argon2/bcrypt libraries, password_hash() in PHP." .
+appsec:SafeDeserializer rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Safe deserializer" ;
+    rdfs:comment "Data-only formats into known types: System.Text.Json, Json.NET with TypeNameHandling.None, json, yaml.safe_load, Jackson without default typing, allow-listed types only." .
+appsec:ValidatedTokens rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Validated tokens" ;
+    rdfs:comment "Validate signature, issuer, audience, lifetime and algorithm (allow-list the expected algorithms) with the platform's JWT handler; never decode without verifying." .
+appsec:OutputEncoding rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Output encoding" ;
+    rdfs:comment "Let the template engine or framework encode output (textContent, React/Angular/Vue bindings, Razor @, Jinja autoescape). Where HTML is needed, sanitize with DOMPurify / HtmlSanitizer / bleach first." .
+appsec:AllowListValidation rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Allow-list validation" ;
+    rdfs:comment "Check request-supplied URLs, paths, hosts, origins and redirect targets against an allow list: Url.IsLocalUrl / LocalRedirect, Path.GetFullPath plus a base-directory check, explicit CORS origins, DTOs or allow-listed fields for binding." .
+appsec:ModernCrypto rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Modern cryptography" ;
+    rdfs:comment "AES-GCM or ChaCha20-Poly1305 with random nonces, SHA-256+ for integrity, RSA 3072+/ECDSA P-256+ with OAEP/PSS, CSPRNGs (RandomNumberGenerator, crypto.randomBytes / randomUUID, secrets module, crypto/rand, SecureRandom). Prefer a vetted library over hand-rolled crypto." .
+appsec:SecureDefaults rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Secure defaults" ;
+    rdfs:comment "HttpOnly + Secure + SameSite=Lax/Strict cookies, CSRF protection on for cookie-authenticated endpoints, DTD processing off, generic error responses (ProblemDetails without stack traces) with details only in logs, debug only in development." .
+appsec:SafeCFunctions rdfs:subClassOf appsec:SecuritySafeguard ; rdfs:label "Bounded C functions" ;
+    rdfs:comment "fgets, snprintf, strlcpy/strncpy with explicit sizes, literal format strings, execve with an argument array; or a memory-safe language." .
+
+appsec:TlsValidationOff rdfs:subClassOf appsec:CryptographicFailure ;
+    rdfs:label "TLS validation off" ;
+    rdfs:comment "Accepting any certificate or host name: verify=False, ServerCertificateCustomValidationCallback returning true, DangerousAcceptAnyServerCertificateValidator, rejectUnauthorized: false, NODE_TLS_REJECT_UNAUTHORIZED=0, InsecureSkipVerify, CURLOPT_SSL_VERIFYPEER false, CERT_NONE / VERIFY_NONE, danger_accept_invalid_certs, trust-all TrustManagers, -SkipCertificateCheck." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)verify\\s*=\\s*False\\b|ServerCertificate(?:Custom)?ValidationCallback\\s*\\+?=\\s*(?:\\([^)]*\\)|\\w+|delegate\\s*\\([^)]*\\))\\s*(?:=>\\s*)?(?:\\{\\s*return\\s+)?true\\b|ServerCertificateValidationCallback\\s*=\\s*\\{\\s*\\$true\\s*\\}|DangerousAcceptAnyServerCertificateValidator|(?:\\\\[nrt]|\\b)rejectUnauthorized\\s*:\\s*false\\b|NODE_TLS_REJECT_UNAUTHORIZED\\W{1,6}0\\b|(?:\\\\[nrt]|\\b)InsecureSkipVerify\\s*:\\s*true\\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\\W{1,6}(?:false|0)\\b|ssl\\._create_unverified_context|(?:\\\\[nrt]|\\b)check_hostname\\s*=\\s*False\\b|(?:\\\\[nrt]|\\b)ssl\\.CERT_NONE\\b|(?:\\\\[nrt]|\\b)VERIFY_NONE\\b|danger_accept_invalid_(?:certs|hostnames)\\(\\s*true\\s*\\)|NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|setHostnameVerifier\\(\\s*\\(?[^)]*\\)?\\s*->\\s*true|checkServerTrusted\\([^)]*\\)\\s*(?:throws\\s+\\w+\\s*)?\\{\\s*\\}|-SkipCertificateCheck\\b|(?:\\\\[nrt]|\\b)strict-ssl\\W{1,4}false\\b|(?:\\\\[nrt]|\\b)ssl_?verify\\W{1,6}(?:false|0)\\b|(?:\\\\[nrt]|\\b)verify_?ssl\\W{1,6}(?:false|0)\\b|(?:\\\\[nrt]|\\b)disable_warnings\\(\\s*(?:urllib3\\.exceptions\\.)?InsecureRequestWarning)" .
+
+appsec:WeakPasswordHash rdfs:subClassOf appsec:CryptographicFailure ;
+    rdfs:label "Weak password hash" ;
+    rdfs:comment "A password hashed with a fast general-purpose hash (MD5, SHA-1, SHA-2) instead of a password hash." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b\\w*(?i:password|passwd|pwd)\\b(?:[^\"\\\\]|\\\\[^nr]){0,160}?(?:\\b(?:MD5|SHA1|SHA256|SHA384|SHA512)(?:\\.Create\\b|\\.HashData\\b|CryptoServiceProvider\\b|Managed\\b)|(?:\\\\[nrt]|\\b)hashlib\\.(?:md5|sha1|sha224|sha256|sha384|sha512)\\b|(?:\\\\[nrt]|\\b)createHash\\(\\s*(?:\\\\\"|\\x27|`)(?:md5|sha1|sha256|sha512)|MessageDigest\\.getInstance\\(\\s*\\\\\"(?:MD5|SHA-?1|SHA-?256|SHA-?512)|\\b(?:md5|sha1)\\(|(?:\\\\[nrt]|\\b)crypto/(?:md5|sha1|sha256|sha512)\\b|\\b(?:md5|sha1|sha256|sha512)\\.(?:Sum\\w*|New)\\(|DigestUtils\\.(?:md5|sha1|sha256)\\w*|(?:\\\\[nrt]|\\b)hash\\(\\s*(?:\\\\\"|\\x27|`)(?:md5|sha1|sha256)|(?:\\\\[nrt]|\\b)Digest::(?:MD5|SHA1|SHA256)\\b|(?:\\\\[nrt]|\\b)Sha256::digest\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:MD5|SHA1|SHA256|SHA384|SHA512)(?:\\.Create\\b|\\.HashData\\b|CryptoServiceProvider\\b|Managed\\b)|(?:\\\\[nrt]|\\b)hashlib\\.(?:md5|sha1|sha224|sha256|sha384|sha512)\\b|(?:\\\\[nrt]|\\b)createHash\\(\\s*(?:\\\\\"|\\x27|`)(?:md5|sha1|sha256|sha512)|MessageDigest\\.getInstance\\(\\s*\\\\\"(?:MD5|SHA-?1|SHA-?256|SHA-?512)|\\b(?:md5|sha1)\\(|(?:\\\\[nrt]|\\b)crypto/(?:md5|sha1|sha256|sha512)\\b|\\b(?:md5|sha1|sha256|sha512)\\.(?:Sum\\w*|New)\\(|DigestUtils\\.(?:md5|sha1|sha256)\\w*|(?:\\\\[nrt]|\\b)hash\\(\\s*(?:\\\\\"|\\x27|`)(?:md5|sha1|sha256)|(?:\\\\[nrt]|\\b)Digest::(?:MD5|SHA1|SHA256)\\b|(?:\\\\[nrt]|\\b)Sha256::digest\\b)(?:[^\"\\\\]|\\\\[^nr]){0,160}?\\b\\w*(?i:password|passwd|pwd)\\b" .
+
+appsec:UnsafeDeserialization rdfs:subClassOf appsec:IntegrityFailure ;
+    rdfs:label "Unsafe deserialization" ;
+    rdfs:comment "Deserializers that can instantiate arbitrary types: BinaryFormatter, SoapFormatter, NetDataContractSerializer, LosFormatter, Json.NET TypeNameHandling other than None, pickle / dill / shelve / marshal, yaml.load without SafeLoader, Java ObjectInputStream / XMLDecoder / XStream, PHP unserialize, Ruby Marshal.load, node-serialize." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)BinaryFormatter\\b|(?:\\\\[nrt]|\\b)SoapFormatter\\b|(?:\\\\[nrt]|\\b)NetDataContractSerializer\\b|(?:\\\\[nrt]|\\b)LosFormatter\\b|(?:\\\\[nrt]|\\b)ObjectStateFormatter\\b|(?:\\\\[nrt]|\\b)TypeNameHandling\\.(?:All|Auto|Objects|Arrays)\\b|(?:\\\\[nrt]|\\b)SimpleTypeResolver\\b|(?:\\\\[nrt]|\\b)pickle\\.loads?\\(|(?:\\\\[nrt]|\\b)cPickle\\b|(?:\\\\[nrt]|\\b)dill\\.loads?\\(|(?:\\\\[nrt]|\\b)shelve\\.open\\(|(?:\\\\[nrt]|\\b)marshal\\.loads?\\(|(?:\\\\[nrt]|\\b)yaml\\.unsafe_load(?:_all)?\\(|(?:\\\\[nrt]|\\b)Loader\\s*=\\s*(?:yaml\\.)?(?:Unsafe)?Loader\\b|(?:\\\\[nrt]|\\b)new\\s+ObjectInputStream\\(|(?:\\\\[nrt]|\\b)new\\s+XMLDecoder\\(|(?:\\\\[nrt]|\\b)unserialize\\(\\s*\\$|(?:\\\\[nrt]|\\b)Marshal\\.load\\(|(?:\\\\[nrt]|\\b)node-serialize\\b|(?:\\\\[nrt]|\\b)jsonpickle\\.decode\\(|(?:\\\\[nrt]|\\b)new\\s+XStream\\(\\s*\\))" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)yaml\\.load(?:_all)?\\((?:(?:[^\"\\\\Ss)]|\\\\.)|(?:[sS][aA][fF]|[sS][aA]|[sS])*(?:[sS](?:[^\"\\\\AaSs)]|\\\\.)|[sS][aA](?:[^\"\\\\FfSs)]|\\\\.)|[sS][aA][fF](?:[^\"\\\\EeSs)]|\\\\.)))*(?:[sS][aA][fF]|[sS][aA]|[sS])*\\)" .
+
+appsec:JwtValidationOff rdfs:subClassOf appsec:AuthenticationFailure ;
+    rdfs:label "JWT validation off" ;
+    rdfs:comment "Token validation switched off or bypassed: ValidateLifetime/Issuer/Audience/IssuerSigningKey = false, RequireSignedTokens = false, custom SignatureValidator, alg none, verify_signature False, ignoreExpiration, ParseUnverified, parseClaimsJwt." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)Validate(?:Lifetime|Issuer|Audience|IssuerSigningKey)\\s*=\\s*false\\b|(?:\\\\[nrt]|\\b)Require(?:SignedTokens|ExpirationTime)\\s*=\\s*false\\b|(?:\\\\[nrt]|\\b)SignatureValidator\\s*=|(?:\\\\[nrt]|\\b)algorithms?\\s*[:=]\\s*\\[?\\s*(?:\\\\\"|\\x27|`)none(?:\\\\\"|\\x27|`)|(?:\\\\[nrt]|\\b)alg\\W{1,6}none\\b|(?:\\\\[nrt]|\\b)verify_(?:signature|exp|aud|iss)(?:\\\\\"|\\x27|`)?\\s*:\\s*False\\b|(?:\\\\[nrt]|\\b)ignoreExpiration\\s*:\\s*true\\b|(?:\\\\[nrt]|\\b)ParseUnverified\\(|(?:\\\\[nrt]|\\b)SkipClaimsValidation\\b|(?:\\\\[nrt]|\\b)WithoutClaimsValidation\\(\\)|(?:\\\\[nrt]|\\b)parseClaimsJwt\\(|(?:\\\\[nrt]|\\b)parseUnsecuredClaims\\(|(?:\\\\[nrt]|\\b)jwt\\.decode\\((?:[^\"\\\\]|\\\\[^nr]){0,80}?(?:\\\\[nrt]|\\b)verify\\s*=\\s*False)" .
+
+appsec:SqlInjection rdfs:subClassOf appsec:Injection ;
+    rdfs:label "SQL injection" ;
+    rdfs:comment "SQL text built from values by concatenation (+, .), interpolation ($\"...{x}\" into Dapper/ADO/FromSqlRaw, untagged JS template literals, f-strings, Ruby #{}, PHP/Kotlin $x) or formatting (.format, %, Sprintf, String.format, format!)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?\\\\\"\\s*(?:\\+|\\.)\\s*[A-Za-z_$(]" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\x27(?i:\\s*(?:select\\s(?:[^\\x27\"\\\\]|\\\\[^nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\\x27\"\\\\]|\\\\[^nr])*?\\x27\\s*(?:\\+|\\.)\\s*[A-Za-z_$(]" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?`(?i:\\s*(?:select\\s(?:[^`\"\\\\]|\\\\[^nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^`\"\\\\]|\\\\[^nr])*?`\\s*(?:\\+|\\.)\\s*[A-Za-z_$(]" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)f\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?\\{" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?\\\\\"\\s*(?:\\.format\\(|%\\s*[\\w(])" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)f\\x27(?i:\\s*(?:select\\s(?:[^\\x27\"\\\\]|\\\\[^nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\\x27\"\\\\]|\\\\[^nr])*?\\{" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\x27(?i:\\s*(?:select\\s(?:[^\\x27\"\\\\]|\\\\[^nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\\x27\"\\\\]|\\\\[^nr])*?\\x27\\s*(?:\\.format\\(|%\\s*[\\w(])" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:fmt\\.Sprintf|String\\.format|sprintf|format!)\\(\\s*\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?(?:%[svdqx]|\\{\\})" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:fmt\\.Sprintf|String\\.format|sprintf|format!)\\(\\s*`(?i:\\s*(?:select\\s(?:[^`\"\\\\]|\\\\[^nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^`\"\\\\]|\\\\[^nr])*?(?:%[svdqx]|\\{\\})" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:=|\\+=|(?:\\\\[nrt]|\\b)return|\\b(?:Query|QueryAsync|QueryFirst\\w*|QuerySingle\\w*|QueryMultiple\\w*|Execute|ExecuteAsync|ExecuteScalar\\w*|ExecuteReader\\w*|SqlCommand|NpgsqlCommand|MySqlCommand|SqliteCommand|OracleCommand|FromSqlRaw|ExecuteSqlRaw\\w*|SqlQueryRaw\\w*|query|execute|executeQuery|executeUpdate|raw|\\$queryRawUnsafe|\\$executeRawUnsafe)\\s*(?:<[^>]*>)?\\s*\\()\\s*(?:\\$@?|@\\$)\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?\\{" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:=|\\+=|(?:\\\\[nrt]|\\b)return|\\(|,)\\s*`(?i:\\s*(?:select\\s(?:[^`\"\\\\]|\\\\[^nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^`\"\\\\]|\\\\[^nr])*?\\$\\{" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?#\\{" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\.(?:where|find_by_sql|order|group|having|joins|select|pluck|from)\\(\\s*\\\\\"(?:[^\"\\\\]|\\\\[^\"nr])*?#\\{" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:php|kt|kts|groovy|pl|pm|sh|bash|ps1))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\\\\"(?i:\\s*(?:select\\s(?:[^\"\\\\]|\\\\[^\"nr])*?(?:\\\\[nrt]|\\b)from\\b|insert\\s+into\\b|update\\s+[\\w.\\[\\]`\"]+\\s+set\\b|delete\\s+from\\b|merge\\s+into\\b|exec(?:ute)?\\s+[\\w.\\[\\]]+|where\\b|order\\s+by\\b|values\\s*\\())(?:[^\"\\\\]|\\\\[^\"nr])*?\\$\\{?[A-Za-z_]" .
+
+appsec:CommandInjection rdfs:subClassOf appsec:Injection ;
+    rdfs:label "Command injection" ;
+    rdfs:comment "A shell command built from values: subprocess with shell=True, os.system/popen with interpolation, child_process exec with a template or concatenation, spawn with shell: true, Runtime.exec / ProcessBuilder sh -c, Process.Start cmd/powershell with interpolation, exec.Command sh -c, PHP shell_exec/passthru/popen with variables, Ruby system/backticks with #{}, Invoke-Expression with variables." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)subprocess\\.\\w+\\(\\s*(?:f(?:\\\\\"|\\x27|`)|[A-Za-z_][\\w.]*\\s*[,)]|(?:\\\\\"|\\x27|`)[^\"\\\\\\x27]*(?:\\\\\"|\\x27|`)\\s*(?:\\+|%|\\.format))(?:[^\"\\\\]|\\\\[^nr]){0,200}?(?:\\\\[nrt]|\\b)shell\\s*=\\s*True|(?:\\\\[nrt]|\\b)os\\.(?:system|popen)\\(\\s*(?:f(?:\\\\\"|\\x27|`)|[A-Za-z_][\\w.]*\\s*\\)|(?:\\\\\"|\\x27|`)[^\"\\\\\\x27]*(?:\\\\\"|\\x27|`)\\s*(?:\\+|%|\\.format))|(?:\\\\[nrt]|[^.\\w$]|child_process\\.)exec(?:Sync)?\\(\\s*(?:`[^`]*\\$\\{|(?:\\\\\"|\\x27|`)[^\"\\\\\\x27`]*(?:\\\\\"|\\x27|`)\\s*\\+)|(?:\\\\[nrt]|\\b)spawn(?:Sync)?\\((?:[^\"\\\\]|\\\\[^nr]){0,200}?(?:\\\\[nrt]|\\b)shell\\s*:\\s*true|(?:\\\\[nrt]|\\b)Runtime\\.getRuntime\\(\\)\\.exec\\(\\s*(?:\\\\\"[^\"\\\\]*\\\\\"\\s*\\+|[a-z]\\w*\\s*\\))|(?:\\\\[nrt]|\\b)new\\s+ProcessBuilder\\(\\s*\\\\\"(?:sh|bash|cmd(?:\\.exe)?)\\\\\"\\s*,\\s*\\\\\"(?:-c|/c)\\\\\"\\s*,\\s*(?:[a-z]\\w*|\\\\\"[^\"\\\\]*\\\\\"\\s*\\+)|(?:\\\\[nrt]|\\b)Process\\.Start\\(\\s*\\\\\"(?:cmd|powershell|pwsh|bash|sh)(?:\\.exe)?\\\\\"\\s*,\\s*(?:\\$\\\\\"|\\\\\"[^\"\\\\]*\\\\\"\\s*\\+|[a-z]\\w*\\s*\\))|(?:\\\\[nrt]|\\b)Arguments\\s*=\\s*\\$\\\\\"(?:/c|-c|-Command)\\b|(?:\\\\[nrt]|\\b)exec\\.Command\\(\\s*\\\\\"(?:sh|bash|cmd)\\\\\"\\s*,\\s*\\\\\"(?:-c|/c)\\\\\"\\s*,\\s*(?:fmt\\.Sprintf|[a-z]\\w*\\s*\\)|\\\\\"[^\"\\\\]*\\\\\"\\s*\\+)|\\b(?:shell_exec|passthru|proc_open|popen)\\(\\s*(?:\\$|\\\\\"[^\"\\\\]*\\$)|(?:\\\\[nrt]|\\b)system\\(\\s*\\\\\"[^\"\\\\]*#\\{|%x\\(|`[^`\\\\]*#\\{|\\b(?:Invoke-Expression|iex)\\s+(?:\\$|\\\\\"[^\"\\\\]*\\$))" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"exec(?:Sync)?\\(\\s*(?:`[^`]*\\$\\{|(?:\\\\\"|\\x27|`)[^\"\\\\\\x27`]*(?:\\\\\"|\\x27|`)\\s*\\+)" .
+
+appsec:WeakCryptography rdfs:subClassOf appsec:CryptographicFailure ;
+    rdfs:label "Weak cryptography" ;
+    rdfs:comment "MD5/SHA-1, DES/3DES/RC2/RC4/Blowfish, ECB mode, AES without a mode, Node createCipher, RSA keys under 2048 bits, PKCS#1 v1.5 padding, KDF iteration counts under 100,000." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:MD5|SHA1)(?:\\.Create\\b|\\.HashData\\b|CryptoServiceProvider\\b|Managed\\b)|(?:\\\\[nrt]|\\b)hashlib\\.(?:md5|sha1)\\(|(?:\\\\[nrt]|\\b)createHash\\(\\s*(?:\\\\\"|\\x27|`)(?:md5|sha1)(?:\\\\\"|\\x27|`)|MessageDigest\\.getInstance\\(\\s*\\\\\"(?:MD5|SHA-?1)\\\\\"|(?:\\\\[nrt]|\\b)crypto/(?:md5|sha1|des|rc4)\\b|\\b(?:TripleDES|DESCryptoServiceProvider|RC2|RC4|Blowfish)\\b|(?:\\\\[nrt]|\\b)DES\\.Create\\b|(?:\\\\[nrt]|\\b)CipherMode\\.ECB\\b|(?:\\\\[nrt]|\\b)AES/ECB/|(?:\\\\[nrt]|\\b)MODE_ECB\\b|(?:\\\\[nrt]|\\b)Cipher\\.getInstance\\(\\s*\\\\\"(?:AES|DES|DESede)\\\\\"\\s*\\)|(?:\\\\[nrt]|\\b)createCipher\\(|(?i:key_?size|modulusLength)\\s*[:=]\\s*(?:512|768|1024)\\b|(?:\\\\[nrt]|\\b)RSA\\.Create\\(\\s*(?:512|768|1024)\\s*\\)|(?i:(?:\\\\[nrt]|\\b)iterations?)\\s*[:=]\\s*(?:[1-9]\\d{0,3}|[1-9]\\d{4})\\b|(?:\\\\[nrt]|\\b)PKCS1Padding\\b)" .
+
+appsec:InsecureRandomness rdfs:subClassOf appsec:CryptographicFailure ;
+    rdfs:label "Insecure randomness" ;
+    rdfs:comment "A non-cryptographic random generator (Math.random, System.Random, random module, rand/mt_rand, math/rand, java.util.Random) used for tokens, secrets, salts, nonces, OTPs, session IDs or reset codes." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)Math\\.random\\(\\)|(?:\\\\[nrt]|\\b)new\\s+Random\\(|(?:\\\\[nrt]|\\b)Random\\.Shared\\b|(?:\\\\[nrt]|\\b)random\\.(?:random|randint|choice|choices|randrange|getrandbits)\\(|(?:\\\\[nrt]|\\b)mt_rand\\(|(?:\\\\[nrt]|\\b)rand\\(\\)|(?:\\\\[nrt]|\\b)math/rand\\b|(?:\\\\[nrt]|\\b)rand\\.(?:Int\\w*|Read)\\(|(?:\\\\[nrt]|\\b)java\\.util\\.Random\\b)(?:[^\"\\\\]|\\\\[^nr]){0,160}?\\b\\w*(?i:token|secret|password|passwd|salt|nonce|otp|api_?key|session_?id|csrf|reset_?code|verification_?code|invite_?code)\\w*\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b\\w*(?i:token|secret|password|passwd|salt|nonce|otp|api_?key|session_?id|csrf|reset_?code|verification_?code|invite_?code)\\w*\\b(?:[^\"\\\\]|\\\\[^nr]){0,160}?(?:(?:\\\\[nrt]|\\b)Math\\.random\\(\\)|(?:\\\\[nrt]|\\b)new\\s+Random\\(|(?:\\\\[nrt]|\\b)Random\\.Shared\\b|(?:\\\\[nrt]|\\b)random\\.(?:random|randint|choice|choices|randrange|getrandbits)\\(|(?:\\\\[nrt]|\\b)mt_rand\\(|(?:\\\\[nrt]|\\b)rand\\(\\)|(?:\\\\[nrt]|\\b)math/rand\\b|(?:\\\\[nrt]|\\b)rand\\.(?:Int\\w*|Read)\\(|(?:\\\\[nrt]|\\b)java\\.util\\.Random\\b)" .
+
+appsec:PermissiveCors rdfs:subClassOf appsec:BrokenAccessControl ;
+    rdfs:label "Permissive CORS" ;
+    rdfs:comment "Any origin allowed: AllowAnyOrigin, SetIsOriginAllowed(_ => true), Access-Control-Allow-Origin *, origin: '*' or true, cors() with defaults, CORS_ALLOW_ALL_ORIGINS, allow_origins ['*'], @CrossOrigin without origins." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)AllowAnyOrigin\\(\\)|(?:\\\\[nrt]|\\b)SetIsOriginAllowed\\(\\s*_?\\w*\\s*=>\\s*true\\s*\\)|Access-Control-Allow-Origin(?:\\\\\"|\\x27|`)?\\W{1,6}\\*|(?:\\\\[nrt]|\\b)origins?\\s*:\\s*(?:(?:\\\\\"|\\x27|`)\\*(?:\\\\\"|\\x27|`)|true)\\b?|(?:\\\\[nrt]|\\b)cors\\(\\s*\\)|(?:\\\\[nrt]|\\b)CORS_(?:ALLOW_ALL_ORIGINS|ORIGIN_ALLOW_ALL)\\s*=\\s*True\\b|(?:\\\\[nrt]|\\b)allow_origins\\s*=\\s*\\[\\s*(?:\\\\\"|\\x27|`)\\*|@CrossOrigin(?:\\(\\s*\\))?(?:\\s|\\\\n)|@CrossOrigin\\(\\s*(?:origins\\s*=\\s*)?\\\\\"\\*|(?:\\\\[nrt]|\\b)AllowedOrigins\\(\\s*\\\\\"\\*|(?:\\\\[nrt]|\\b)AllowAllOrigins\\s*:\\s*true\\b|(?:\\\\[nrt]|\\b)AllowedOrigins\\s*:\\s*\\[\\]string\\{\\s*\\\\\"\\*|(?:\\\\[nrt]|\\b)allowedOrigins\\W{1,8}\\*)" .
+
+appsec:XssSink rdfs:subClassOf appsec:Injection ;
+    rdfs:label "XSS sink" ;
+    rdfs:comment "Raw HTML output that bypasses encoding: innerHTML/outerHTML, document.write, insertAdjacentHTML, dangerouslySetInnerHTML, v-html, [innerHTML], bypassSecurityTrust*, |safe, mark_safe, Markup, Html.Raw, HtmlString, <%-, {{{ }}}, {!! !!}, template.HTML, th:utext, jQuery .html(x), autoescape off, srcdoc." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\.(?:innerHTML|outerHTML)\\s*\\+?=[^=]|(?:\\\\[nrt]|\\b)document\\.write(?:ln)?\\(|(?:\\\\[nrt]|\\b)insertAdjacentHTML\\(|(?:\\\\[nrt]|\\b)dangerouslySetInnerHTML\\b|(?:\\\\[nrt]|\\b)v-html\\s*=|\\[innerHTML\\]\\s*=|(?:\\\\[nrt]|\\b)bypassSecurityTrust\\w+\\(|\\|\\s*safe\\b|(?:\\\\[nrt]|\\b)mark_safe\\(|(?:\\\\[nrt]|\\b)Markup\\(|(?:\\\\[nrt]|\\b)Html\\.Raw\\(|(?:\\\\[nrt]|\\b)new\\s+(?:Html|Markup)String\\(|<%-|\\{\\{\\{|\\{!!|(?:\\\\[nrt]|\\b)template\\.(?:HTML|JS|URL)\\(|(?:\\\\[nrt]|\\b)th:utext\\b|\\$\\([^)]*\\)\\.(?:html|append|prepend|after|before)\\(\\s*[^)\\s]|(?:\\\\[nrt]|\\b)echo\\s+\\$_(?:GET|POST|REQUEST)\\b|(?:\\\\[nrt]|\\b)autoescape\\s*=?\\s*(?:False|false|off)\\b|(?:\\\\[nrt]|\\b)srcdoc\\s*=)" .
+
+appsec:OpenRedirect rdfs:subClassOf appsec:BrokenAccessControl ;
+    rdfs:label "Open redirect" ;
+    rdfs:comment "Redirecting to a URL taken from the request without checking it is local or allow-listed." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:Redirect|RedirectPermanent)\\(\\s*(?:returnUrl|returnurl|url|next|redirectUrl|redirect_uri|target|dest\\w*|callback\\w*)\\s*\\)|\\b(?:res\\.redirect|redirect|sendRedirect|http\\.Redirect)\\((?:[^\"\\\\]|\\\\[^nr]){0,80}?(?:(?:\\\\[nrt]|\\b)req\\.(?:query|params|body|headers|cookies)\\b|(?:\\\\[nrt]|\\b)request\\.(?:args|GET|POST|form|values|query_params|data|json|files|getParameter\\w*|QueryString|Query|Form|RouteValues|Headers|Cookies)\\b|\\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\\b|(?:\\\\[nrt]|\\b)r\\.(?:URL\\.Query\\(\\)|FormValue|PostFormValue|Header\\.Get)\\b|(?:\\\\[nrt]|\\b)params\\[|\\b(?:ctx|c)\\.(?:query|params|Query|Param|FormValue|PostForm|request\\.body)\\b|@RequestParam\\b|@PathVariable\\b|(?:\\\\[nrt]|\\b)user_?[Ii]nput\\b|(?:\\\\[nrt]|\\b)input\\(\\))|(?:\\\\[nrt]|\\b)header\\(\\s*(?:\\\\\"|\\x27|`)Location:(?:[^\"\\\\]|\\\\[^nr]){0,80}?(?:(?:\\\\[nrt]|\\b)req\\.(?:query|params|body|headers|cookies)\\b|(?:\\\\[nrt]|\\b)request\\.(?:args|GET|POST|form|values|query_params|data|json|files|getParameter\\w*|QueryString|Query|Form|RouteValues|Headers|Cookies)\\b|\\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\\b|(?:\\\\[nrt]|\\b)r\\.(?:URL\\.Query\\(\\)|FormValue|PostFormValue|Header\\.Get)\\b|(?:\\\\[nrt]|\\b)params\\[|\\b(?:ctx|c)\\.(?:query|params|Query|Param|FormValue|PostForm|request\\.body)\\b|@RequestParam\\b|@PathVariable\\b|(?:\\\\[nrt]|\\b)user_?[Ii]nput\\b|(?:\\\\[nrt]|\\b)input\\(\\))|(?:\\\\[nrt]|\\b)window\\.location(?:\\.href)?\\s*=\\s*(?:[^\"\\\\]|\\\\[^nr]){0,80}?(?:location\\.(?:search|hash)|searchParams\\.get|params\\.get|getParameter))" .
+
+appsec:PathTraversal rdfs:subClassOf appsec:BrokenAccessControl ;
+    rdfs:label "Path traversal" ;
+    rdfs:comment "A file path built from request input (query, body, route, form) passed to a file API." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:open|readFile\\w*|writeFile\\w*|createReadStream|createWriteStream|sendFile|res\\.download|File\\.(?:ReadAll\\w*|WriteAll\\w*|Open\\w*|Delete|Exists|Copy|Move)|Path\\.Combine|PhysicalFile|os\\.path\\.join|send_file|send_from_directory|new\\s+File|Paths\\.get|Files\\.\\w+|ioutil\\.ReadFile|os\\.(?:Open|ReadFile|Create|Remove)|filepath\\.Join|fopen|file_get_contents|file_put_contents|readfile|include|require|unlink)\\s*\\((?:[^\"\\\\]|\\\\[^nr]){0,120}?(?:(?:\\\\[nrt]|\\b)req\\.(?:query|params|body|headers|cookies)\\b|(?:\\\\[nrt]|\\b)request\\.(?:args|GET|POST|form|values|query_params|data|json|files|getParameter\\w*|QueryString|Query|Form|RouteValues|Headers|Cookies)\\b|\\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\\b|(?:\\\\[nrt]|\\b)r\\.(?:URL\\.Query\\(\\)|FormValue|PostFormValue|Header\\.Get)\\b|(?:\\\\[nrt]|\\b)params\\[|\\b(?:ctx|c)\\.(?:query|params|Query|Param|FormValue|PostForm|request\\.body)\\b|@RequestParam\\b|@PathVariable\\b|(?:\\\\[nrt]|\\b)user_?[Ii]nput\\b|(?:\\\\[nrt]|\\b)input\\(\\))" .
+
+appsec:ServerSideRequestForgery rdfs:subClassOf appsec:SsrfFailure ;
+    rdfs:label "Server-side request forgery" ;
+    rdfs:comment "An outgoing HTTP request whose URL comes from request input." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:fetch|axios(?:\\.\\w+)?|got|needle|superagent\\.\\w+|requests\\.\\w+|httpx\\.\\w+|urlopen|urllib\\.request\\.urlopen|http\\.(?:Get|Post|NewRequest)|GetAsync|PostAsync|SendAsync|GetStringAsync|GetFromJsonAsync|new\\s+Uri|new\\s+URL|curl_init|curl_setopt|RestTemplate\\.\\w+|WebClient\\.\\w+|URI\\.create|Net::HTTP\\.\\w+|URI\\.open)\\s*\\((?:[^\"\\\\]|\\\\[^nr]){0,120}?(?:(?:\\\\[nrt]|\\b)req\\.(?:query|params|body|headers|cookies)\\b|(?:\\\\[nrt]|\\b)request\\.(?:args|GET|POST|form|values|query_params|data|json|files|getParameter\\w*|QueryString|Query|Form|RouteValues|Headers|Cookies)\\b|\\$_(?:GET|POST|REQUEST|COOKIE|SERVER)\\b|(?:\\\\[nrt]|\\b)r\\.(?:URL\\.Query\\(\\)|FormValue|PostFormValue|Header\\.Get)\\b|(?:\\\\[nrt]|\\b)params\\[|\\b(?:ctx|c)\\.(?:query|params|Query|Param|FormValue|PostForm|request\\.body)\\b|@RequestParam\\b|@PathVariable\\b|(?:\\\\[nrt]|\\b)user_?[Ii]nput\\b|(?:\\\\[nrt]|\\b)input\\(\\))" .
+
+appsec:XmlExternalEntities rdfs:subClassOf appsec:SecurityMisconfiguration ;
+    rdfs:label "XML external entities" ;
+    rdfs:comment "XML parsers configured to resolve DTDs or external entities: XmlUrlResolver, DtdProcessing.Parse, resolve_entities=True, LIBXML_NOENT, SUPPORT_DTD true, noent: true." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)XmlResolver\\s*=\\s*new\\s+XmlUrlResolver\\b|(?:\\\\[nrt]|\\b)DtdProcessing\\s*=\\s*DtdProcessing\\.Parse\\b|(?:\\\\[nrt]|\\b)ProhibitDtd\\s*=\\s*false\\b|(?:\\\\[nrt]|\\b)resolve_entities\\s*=\\s*True\\b|(?:\\\\[nrt]|\\b)setExpandEntityReferences\\(\\s*true\\s*\\)|(?:\\\\[nrt]|\\b)LIBXML_NOENT\\b|(?:\\\\[nrt]|\\b)libxml_disable_entity_loader\\(\\s*false\\s*\\)|(?:\\\\[nrt]|\\b)XMLInputFactory\\.(?:IS_SUPPORTING_EXTERNAL_ENTITIES|SUPPORT_DTD)\\W{1,20}true\\b|(?:\\\\[nrt]|\\b)noent\\s*:\\s*true\\b|(?:\\\\[nrt]|\\b)load_dtd\\s*=\\s*True\\b)" .
+
+appsec:InsecureCookie rdfs:subClassOf appsec:SecurityMisconfiguration ;
+    rdfs:label "Insecure cookie" ;
+    rdfs:comment "Session or auth cookies without HttpOnly or Secure, SameSite=None, CookieSecurePolicy.None/SameAsRequest, Django SESSION_COOKIE_SECURE=False." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)HttpOnly\\s*=\\s*false\\b|(?:\\\\[nrt]|\\b)Secure\\s*=\\s*false\\b|(?:\\\\[nrt]|\\b)httpOnly\\s*:\\s*false\\b|(?:\\\\[nrt]|\\b)secure\\s*:\\s*false\\b|(?:\\\\[nrt]|\\b)SameSite\\s*=\\s*SameSiteMode\\.None\\b|(?:\\\\[nrt]|\\b)sameSite\\s*:\\s*(?:\\\\\"|\\x27|`)?none\\b|(?:\\\\[nrt]|\\b)SESSION_COOKIE_(?:SECURE|HTTPONLY)\\s*=\\s*False\\b|(?:\\\\[nrt]|\\b)CSRF_COOKIE_SECURE\\s*=\\s*False\\b|(?:\\\\[nrt]|\\b)CookieSecurePolicy\\.(?:None|SameAsRequest)\\b|(?:\\\\[nrt]|\\b)setHttpOnly\\(\\s*false\\s*\\)|(?:\\\\[nrt]|\\b)setSecure\\(\\s*false\\s*\\)|(?:\\\\[nrt]|\\b)session\\.cookie_(?:secure|httponly)\\W{1,6}(?:0|false|off)\\b)" .
+
+appsec:CsrfProtectionOff rdfs:subClassOf appsec:BrokenAccessControl ;
+    rdfs:label "CSRF protection off" ;
+    rdfs:comment "@csrf_exempt, Spring csrf().disable(), IgnoreAntiforgeryToken / DisableAntiforgery, WTF_CSRF_ENABLED=False, csrf: false." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:@csrf_exempt\\b|(?:\\\\[nrt]|\\b)csrf\\(\\)\\.disable\\(\\)|\\.csrf\\(\\s*(?:\\w+\\s*->\\s*\\w+\\.disable\\(\\)|AbstractHttpConfigurer::disable)\\s*\\)|(?:\\\\[nrt]|\\b)IgnoreAntiforgeryToken\\b|(?:\\\\[nrt]|\\b)DisableAntiforgery\\(\\)|(?:\\\\[nrt]|\\b)WTF_CSRF_ENABLED\\s*=\\s*False\\b|(?:\\\\[nrt]|\\b)csrf\\s*:\\s*false\\b|(?:\\\\[nrt]|\\b)csrf_protection\\W{1,6}false\\b)" .
+
+appsec:ErrorDetailLeak rdfs:subClassOf appsec:SecurityMisconfiguration ;
+    rdfs:label "Error detail leak" ;
+    rdfs:comment "Debug mode or stack traces returned to clients: Django DEBUG=True, Flask debug=True, customErrors Off, display_errors On, err.stack / ex.ToString() / StackTrace in a response, IncludeExceptionDetails, DetailedErrors, IncludeErrorDetailPolicy.Always." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*DEBUG\\s*=\\s*True\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)app\\.run\\((?:[^\"\\\\]|\\\\[^nr]){0,80}?(?:\\\\[nrt]|\\b)debug\\s*=\\s*True\\b|(?:\\\\[nrt]|\\b)customErrors\\s+mode\\s*=\\s*\\\\\"Off\\\\\"|(?:\\\\[nrt]|\\b)display_errors\\W{1,6}(?:On|1|true)\\b|(?:\\\\[nrt]|\\b)res\\.(?:send|json|status\\(\\d+\\)\\.(?:send|json))\\((?:[^\"\\\\]|\\\\[^nr]){0,80}?\\b(?:err|error|e|ex)\\.stack\\b|\\b(?:BadRequest|Ok|Problem|StatusCode|Content|ObjectResult)\\((?:[^\"\\\\]|\\\\[^nr]){0,80}?\\b(?:ex|e|exception|err)\\.(?:ToString\\(\\)|StackTrace)|(?:\\\\[nrt]|\\b)IncludeExceptionDetails\\w*\\s*=\\s*true\\b|(?:\\\\[nrt]|\\b)DetailedErrors\\s*=\\s*true\\b|(?:\\\\[nrt]|\\b)IncludeErrorDetailPolicy\\.Always\\b|(?:\\\\[nrt]|\\b)show_?error_?details\\W{1,6}(?:true|always)\\b)" .
+
+appsec:MassAssignment rdfs:subClassOf appsec:BrokenAccessControl ;
+    rdfs:label "Mass assignment" ;
+    rdfs:comment "Binding a whole request body onto a model: fields = '__all__', params.permit!, Object.assign(x, req.body), create(req.body), **request.data, ...req.body, TryUpdateModelAsync without an allow list, empty $fillable/$guarded." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)fields\\s*=\\s*(?:\\\\\"|\\x27|`)__all__(?:\\\\\"|\\x27|`)|(?:\\\\[nrt]|\\b)params\\.permit!|(?:\\\\[nrt]|\\b)Object\\.assign\\(\\s*[\\w.]+\\s*,\\s*req\\.body\\s*\\)|\\.(?:update|create|save|build|merge|set|insert)\\(\\s*req\\.body\\s*\\)|\\*\\*request\\.(?:data|json|POST|form|get_json\\(\\))|(?:\\\\[nrt]|\\b)new\\s+\\w+\\(\\s*req\\.body\\s*\\)|\\.\\.\\.req\\.body\\b|(?:\\\\[nrt]|\\b)TryUpdateModelAsync\\(\\s*\\w+\\s*\\)|\\$fillable\\s*=\\s*\\[\\s*\\]|\\$guarded\\s*=\\s*\\[\\s*\\])" .
+
+appsec:NoSqlOperatorInjection rdfs:subClassOf appsec:Injection ;
+    rdfs:label "NoSQL operator injection" ;
+    rdfs:comment "$where clauses, or a request body/query object passed straight into a MongoDB filter (operator injection such as {$ne: null})." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:cs|cshtml|razor|java|kt|kts|scala|groovy|go|rs|py|pyi|rb|erb|php|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|html|htm|ejs|hbs|handlebars|jinja|jinja2|j2|twig|swift|dart|c|cc|cpp|cxx|h|hpp|m|mm|ps1|psm1|sh|bash|lua|ex|exs|fs|vb|pl|pm|r|json|yaml|yml|xml|config|ini|toml|properties))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\$where\\b|(?:\\\\[nrt]|\\b)find(?:One)?\\(\\s*req\\.(?:body|query)\\b|(?:\\\\[nrt]|\\b)find(?:One)?\\(\\s*\\{[^}]*:\\s*req\\.(?:body|query)\\.\\w+\\s*\\})" .
+
+appsec:UnsafeMemoryFunction rdfs:subClassOf appsec:MemorySafetyFailure ;
+    rdfs:label "Unsafe C function" ;
+    rdfs:comment "gets, strcpy, strcat, sprintf, vsprintf and friends, scanf %s without width, printf with a non-literal format, system() with a variable." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:c|cc|cpp|cxx|h|hpp|hxx|m|mm))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:gets|strcpy|strcat|sprintf|vsprintf|wcscpy|wcscat|lstrcpy\\w*|StrCpy\\w*)\\s*\\(|(?:\\\\[nrt]|\\b)scanf\\(\\s*\\\\\"[^\"\\\\]*%s|(?:\\\\[nrt]|\\b)printf\\(\\s*[a-z_]\\w*\\s*\\)|(?:\\\\[nrt]|\\b)system\\(\\s*[a-z_]\\w*\\s*\\))" .
+
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
+
+# deny: clear vulnerabilities
+
+appsec:NoTlsValidationOff a hh:Rule ; hh:appliesTo appsec:TlsValidationOff ; hh:severity "deny" ;
+    hh:message "Never disable certificate or host-name validation; it allows man-in-the-middle attacks. Trust the private CA or use a trusted dev certificate instead. If the user explicitly needs this for a throwaway local test, ask them." ;
+    hh:seeAlso appsec:ValidatedTls .
+
+appsec:NoWeakPasswordHash a hh:Rule ; hh:appliesTo appsec:WeakPasswordHash ; hh:severity "deny" ;
+    hh:message "Passwords need a slow, salted password hash: Argon2id, scrypt, bcrypt or PBKDF2 (600k+ iterations), via the framework's password hasher. MD5/SHA-x are far too fast." ;
+    hh:seeAlso appsec:AdaptivePasswordHash .
+
+appsec:NoUnsafeDeserialization a hh:Rule ; hh:appliesTo appsec:UnsafeDeserialization ; hh:severity "deny" ;
+    hh:message "This deserializer can run attacker-chosen code. Use a data-only serializer into known types (System.Text.Json, TypeNameHandling.None, json, yaml.safe_load, Jackson without default typing)." ;
+    hh:seeAlso appsec:SafeDeserializer .
+
+appsec:NoJwtValidationOff a hh:Rule ; hh:appliesTo appsec:JwtValidationOff ; hh:severity "deny" ;
+    hh:message "Never switch off token validation. Validate signature, issuer, audience, lifetime and algorithm; for tests, issue properly signed test tokens instead." ;
+    hh:seeAlso appsec:ValidatedTokens .
+
+appsec:DenySqlInjection a hh:Rule ; hh:appliesTo appsec:SqlInjection ; hh:severity "deny" ;
+    hh:message "Do not build SQL from values with concatenation, interpolation or formatting. Use parameters (@p, $1, ?, :name), EF FromSql/SqlQuery with interpolated FormattableString, or tagged SQL templates. Table or column names must come from an allow list." ;
+    hh:seeAlso appsec:ParameterizedQuery .
+
+appsec:NoCommandInjection a hh:Rule ; hh:appliesTo appsec:CommandInjection ; hh:severity "deny" ;
+    hh:message "Do not pass values through a shell. Run the program directly with an argument list (subprocess.run([...]), execFile, ArgumentList, exec.Command(name, args...)) and validate the arguments." ;
+    hh:seeAlso appsec:SafeProcessCall .
+
+# warn: often a flaw, sometimes intended
+
+appsec:WarnWeakCrypto a hh:Rule ; hh:appliesTo appsec:WeakCryptography ; hh:severity "warn" ;
+    hh:message "Weak or outdated cryptography. Use AES-GCM / ChaCha20-Poly1305, SHA-256+, RSA 3072+ with OAEP/PSS or ECDSA, and 600k+ PBKDF2 iterations. MD5/SHA-1 are fine only for non-security checksums; say so if that is the case." ;
+    hh:seeAlso appsec:ModernCrypto .
+
+appsec:WarnInsecureRandom a hh:Rule ; hh:appliesTo appsec:InsecureRandomness ; hh:severity "warn" ;
+    hh:message "Security values need a cryptographic RNG: RandomNumberGenerator, crypto.randomBytes / randomUUID, the secrets module, crypto/rand, SecureRandom." ;
+    hh:seeAlso appsec:ModernCrypto .
+
+appsec:WarnPermissiveCors a hh:Rule ; hh:appliesTo appsec:PermissiveCors ; hh:severity "warn" ;
+    hh:message "Allow only the origins that need access, from configuration. Never combine any-origin with credentials." ;
+    hh:seeAlso appsec:AllowListValidation .
+
+appsec:WarnXssSink a hh:Rule ; hh:appliesTo appsec:XssSink ; hh:severity "warn" ;
+    hh:message "This writes raw HTML. Use text bindings or the template engine's encoding; if HTML is really needed, sanitize it (DOMPurify, HtmlSanitizer, bleach) and say where the content comes from." ;
+    hh:seeAlso appsec:OutputEncoding .
+
+appsec:WarnOpenRedirect a hh:Rule ; hh:appliesTo appsec:OpenRedirect ; hh:severity "warn" ;
+    hh:message "Only redirect to local or allow-listed URLs (Url.IsLocalUrl / LocalRedirect, a host allow list)." ;
+    hh:seeAlso appsec:AllowListValidation .
+
+appsec:WarnPathTraversal a hh:Rule ; hh:appliesTo appsec:PathTraversal ; hh:severity "warn" ;
+    hh:message "A path from the request can escape the intended folder (../). Map IDs to files server-side, or resolve the full path and check it stays under the base directory." ;
+    hh:seeAlso appsec:AllowListValidation .
+
+appsec:WarnSsrf a hh:Rule ; hh:appliesTo appsec:ServerSideRequestForgery ; hh:severity "warn" ;
+    hh:message "A URL from the request lets callers reach internal services and cloud metadata. Allow-list hosts and schemes, and block private and link-local addresses." ;
+    hh:seeAlso appsec:AllowListValidation .
+
+appsec:WarnXxe a hh:Rule ; hh:appliesTo appsec:XmlExternalEntities ; hh:severity "warn" ;
+    hh:message "Keep DTD processing and external entities off (DtdProcessing.Prohibit, XmlResolver = null, defusedxml, disallow-doctype-decl)." ;
+    hh:seeAlso appsec:SecureDefaults .
+
+appsec:WarnInsecureCookie a hh:Rule ; hh:appliesTo appsec:InsecureCookie ; hh:severity "warn" ;
+    hh:message "Session and auth cookies need HttpOnly, Secure and SameSite=Lax or Strict." ;
+    hh:seeAlso appsec:SecureDefaults .
+
+appsec:WarnCsrfOff a hh:Rule ; hh:appliesTo appsec:CsrfProtectionOff ; hh:severity "warn" ;
+    hh:message "Keep CSRF protection on for cookie-authenticated endpoints. Turning it off is only fine for token-authenticated APIs without cookies; say so if that is the case." ;
+    hh:seeAlso appsec:SecureDefaults .
+
+appsec:WarnErrorDetailLeak a hh:Rule ; hh:appliesTo appsec:ErrorDetailLeak ; hh:severity "warn" ;
+    hh:message "Do not send stack traces or debug pages to clients. Return a generic error (ProblemDetails) with a correlation ID and log the details; enable debug only in development configuration." ;
+    hh:seeAlso appsec:SecureDefaults .
+
+appsec:WarnMassAssignment a hh:Rule ; hh:appliesTo appsec:MassAssignment ; hh:severity "warn" ;
+    hh:message "Binding the whole request lets callers set fields like IsAdmin or OwnerId. Bind to a DTO or an explicit list of allowed fields." ;
+    hh:seeAlso appsec:AllowListValidation .
+
+appsec:WarnNoSqlInjection a hh:Rule ; hh:appliesTo appsec:NoSqlOperatorInjection ; hh:severity "warn" ;
+    hh:message "Do not pass request objects into query filters or use $where. Read individual, type-checked values (cast to string/number) and build the filter yourself." ;
+    hh:seeAlso appsec:ParameterizedQuery .
+
+appsec:WarnUnsafeCFunction a hh:Rule ; hh:appliesTo appsec:UnsafeMemoryFunction ; hh:severity "warn" ;
+    hh:message "Use bounded functions (fgets, snprintf, strlcpy) with explicit sizes, literal format strings, and execve with an argument array instead of system()." ;
+    hh:seeAlso appsec:SafeCFunctions .

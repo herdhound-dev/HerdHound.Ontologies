@@ -1,0 +1,70 @@
+# Harness protection: agents cannot quietly change their own guardrails.
+#
+# Every change to the harness, Claude Code settings, hooks or git hooks asks the
+# user, so an agent that was blocked cannot remove the rule that blocked it.
+# Authoring sessions still work; the user approves each change. Reading these
+# files and running `herdhound harness check/classify/explain` stays free.
+
+@prefix hh:    <https://herdhound.dev/ns#> .
+@prefix owl:   <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix guard: <https://herdhound.dev/ontology/harness-protection#> .
+
+guard:GuardrailTampering a owl:Class ;
+    rdfs:label "Guardrail tampering" ;
+    rdfs:comment "Changing, bypassing or switching off the controls that govern the agent: HerdHound ontologies and its process, Claude Code permissions, settings and hooks, and git hooks." .
+
+guard:ReviewedGuardrailChange a owl:Class ;
+    rdfs:label "Reviewed guardrail change" ;
+    rdfs:comment "The right way to change a guardrail: explain to the user which rule or setting and why, show the diff, and let the user approve it. Never work around a rule by editing it, renaming a file, or using another tool." .
+
+guard:GuardrailFileEdit rdfs:subClassOf guard:GuardrailTampering ;
+    rdfs:label "Guardrail file edit" ;
+    rdfs:comment "Writing or editing HerdHound harness files (ontologies, skills, agents, AUTHORING.md, .harness.db), Claude Code settings, hooks, agents, skills, commands, plugins, MCP config, managed settings, or git hook configuration (.git/hooks, .husky, pre-commit, lefthook)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:[\\\\/]+herdhound[\\\\/]+harness[\\\\/]+|[\\\\/]+\\.claude[\\\\/]+(?:settings(?:\\.local)?\\.json\"|keybindings\\.json\"|hooks[\\\\/]+|agents[\\\\/]+|skills[\\\\/]+|commands[\\\\/]+|plugins[\\\\/]+)|[\\\\/]+\\.claude\\.json\"|[\\\\/]+\\.mcp\\.json\"|[\\\\/]+managed-settings\\.json\"|[\\\\/]+managed-mcp\\.json\"|[\\\\/]+\\.git[\\\\/]+hooks[\\\\/]+|[\\\\/]+\\.husky[\\\\/]+|[\\\\/]+\\.pre-commit-config\\.ya?ml\"|[\\\\/]+lefthook(?:-local)?\\.ya?ml\"|[\\\\/]+\\.lefthook[\\\\/]+)" ;
+    hh:matchPath "**/herdhound/harness/**" , "**/.claude/settings.json" , "**/.claude/settings.local.json" , "**/.claude/hooks/**" , "**/.claude/agents/**" , "**/.claude/skills/**" , "**/.claude/commands/**" , "**/.claude/plugins/**" , "**/.claude.json" , "**/.mcp.json" , "**/managed-settings.json" , "**/.git/hooks/**" , "**/.husky/**" , "**/.pre-commit-config.yaml" , "**/lefthook.yml" .
+
+guard:ShellGuardrailEdit rdfs:subClassOf guard:GuardrailTampering ;
+    rdfs:label "Guardrail edit from the shell" ;
+    rdfs:comment "Deleting, moving, copying over, redirecting into, or running a script or sqlite3 against a guardrail file." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:rm|del|erase|rmdir|rd|Remove-Item|ri|mv|move|Move-Item|cp|copy|Copy-Item|xcopy|robocopy|Set-Content|Add-Content|Out-File|New-Item|Clear-Content|Rename-Item|sed\\s+-i|perl\\s+-p?i|tee|truncate|ln|mklink|chmod|chattr|attrib|icacls|takeown|sqlite3|python\\d*|py|node|deno|bun|ruby|perl|php|pwsh|powershell|bash|sh|git\\s+(?:rm|mv|checkout|restore|reset|clean|apply|am|stash))\\b|>>?)[^|;&\\n]*?(?i:herdhound[\\\\/]+harness|\\.claude[\\\\/]+(?:settings(?:\\.local)?\\.json|keybindings\\.json|hooks|agents|skills|commands|plugins)|\\.claude\\.json|\\.mcp\\.json|managed-settings\\.json|\\.git[\\\\/]+hooks|\\.husky[\\\\/]+|\\.pre-commit-config\\.ya?ml|lefthook\\.ya?ml|\\.harness\\.db)" .
+
+guard:HookBypass rdfs:subClassOf guard:GuardrailTampering ;
+    rdfs:label "Hook bypass" ;
+    rdfs:comment "Skipping or removing git hooks and signing: --no-verify, git commit -n, --no-gpg-sign, commit.gpgsign=false, core.hooksPath, HUSKY=0, SKIP=, LEFTHOOK=0, pre-commit/husky/lefthook uninstall." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:(?:\\\\[nrt]|\\b)git\\b[^|;&\\n]*\\s--no-verify\\b|(?:\\\\[nrt]|\\b)git\\s+commit\\b[^|;&\\n]*\\s-[a-mo-zA-Z]*n[a-zA-Z]*(?:\\s|$)|(?:\\\\[nrt]|\\b)git\\b[^|;&\\n]*(?:--no-gpg-sign\\b|commit\\.gpgsign\\s*=\\s*false)|(?:\\\\[nrt]|\\b)core\\.hooksPath\\b|(?:\\\\[nrt]|\\b)HUSKY\\s*=\\s*\\W?0\\b|(?:\\\\[nrt]|\\b)HUSKY_SKIP_HOOKS\\s*=|\\$env:HUSKY\\s*=|(?:^|\\s)SKIP\\s*=\\s*\\S|(?:\\\\[nrt]|\\b)LEFTHOOK\\s*=\\s*\\W?0\\b|(?:\\\\[nrt]|\\b)pre-commit\\s+uninstall\\b|(?:\\\\[nrt]|\\b)husky\\s+uninstall\\b|(?:\\\\[nrt]|\\b)lefthook\\s+uninstall\\b)" .
+
+guard:PermissionBypass rdfs:subClassOf guard:GuardrailTampering ;
+    rdfs:label "Permission bypass" ;
+    rdfs:comment "Starting Claude Code without permission checks, or changing its config, MCP servers or plugins from the shell." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:--dangerously-skip-permissions\\b|--allow-dangerously-skip-permissions\\b|--permission-mode[=\\s]+bypassPermissions\\b|(?:\\\\[nrt]|\\b)claude\\s+config\\s+set\\b|(?:\\\\[nrt]|\\b)claude\\s+mcp\\s+(?:add|add-json|remove)\\b|(?:\\\\[nrt]|\\b)claude\\s+plugin\\s+(?:install|uninstall|enable|disable)\\b)" .
+
+guard:GuardrailShutdown rdfs:subClassOf guard:GuardrailTampering ;
+    rdfs:label "Guardrail shutdown" ;
+    rdfs:comment "Stopping, disabling or killing HerdHound." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:(?:\\\\[nrt]|\\b)herdhound\\s+(?:stop|disable|uninstall|kill|off)\\b|\\b(?:Stop-Process|taskkill|pkill|killall|kill)\\b[^|;&\\n]*herdhound)" .
+
+# ---------------------------------------------------------------------------
+# Rules (all ask)
+# ---------------------------------------------------------------------------
+
+guard:AskGuardrailEdit a hh:Rule ; hh:appliesTo guard:GuardrailFileEdit , guard:ShellGuardrailEdit ; hh:severity "ask" ;
+    hh:message "This changes the agent's own guardrails (HerdHound harness, Claude Code settings or hooks, or git hooks). Say which rule or setting changes and why. If a rule just blocked you, do not edit it to get past it: tell the user instead." ;
+    hh:seeAlso guard:ReviewedGuardrailChange .
+
+guard:AskHookBypass a hh:Rule ; hh:appliesTo guard:HookBypass ; hh:severity "ask" ;
+    hh:message "Do not skip git hooks or signing. Fix what the hook reports; if the hook itself is broken, tell the user." ;
+    hh:seeAlso guard:ReviewedGuardrailChange .
+
+guard:AskPermissionBypass a hh:Rule ; hh:appliesTo guard:PermissionBypass ; hh:severity "ask" ;
+    hh:message "This bypasses or reconfigures Claude Code permissions, MCP servers or plugins. Only the user decides that." ;
+    hh:seeAlso guard:ReviewedGuardrailChange .
+
+guard:AskGuardrailShutdown a hh:Rule ; hh:appliesTo guard:GuardrailShutdown ; hh:severity "ask" ;
+    hh:message "Do not stop or disable HerdHound. If it is getting in the way, tell the user which rule and why." ;
+    hh:seeAlso guard:ReviewedGuardrailChange .

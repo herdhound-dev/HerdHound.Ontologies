@@ -1,0 +1,355 @@
+# Infrastructure as Code: Bicep/ARM, Terraform/OpenTofu, Kubernetes/Helm,
+# Pulumi, CloudFormation/CDK/SAM and Ansible.
+#
+# Policy: agents never change real infrastructure. They write templates and run
+# read-only previews (plan, what-if, validate, lint, --dry-run); deploys,
+# destroys, imperative cloud changes and state surgery happen in CI/CD.
+# Template checks look only at the NEW text of IaC and code files. Version
+# thresholds are dated 2026-11; raise them as platforms retire versions.
+# Regexes are Rust regex syntax. Bash input is the raw command; file tools and
+# PowerShell are matched against compact JSON (a newline is a backslash and n).
+
+@prefix hh:   <https://herdhound.dev/ns#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix iac:  <https://herdhound.dev/ontology/iac#> .
+
+# ---------------------------------------------------------------------------
+# Tools (documentation; no matchers)
+# ---------------------------------------------------------------------------
+
+iac:IacTool a owl:Class ;
+    rdfs:label "IaC tool" ;
+    rdfs:comment "A tool that declares infrastructure as code." .
+
+iac:Bicep rdfs:subClassOf iac:IacTool ; rdfs:label "Bicep / ARM" ;
+    rdfs:comment "Azure. Files: *.bicep, *.bicepparam, ARM *.json. Preview with az deployment group what-if / az bicep lint. Secrets: @secure() params, Key Vault references (getSecret), managed identities." .
+iac:Terraform rdfs:subClassOf iac:IacTool ; rdfs:label "Terraform / OpenTofu / Terragrunt" ;
+    rdfs:comment "Any cloud. Files: *.tf, *.tfvars, *.hcl. Preview with terraform plan / validate / fmt, tflint, checkov. Remote backend with locking; sensitive = true on secret variables and outputs; pinned provider and module versions." .
+iac:Kubernetes rdfs:subClassOf iac:IacTool ; rdfs:label "Kubernetes / Helm" ;
+    rdfs:comment "Manifests (*.yaml), Helm charts (Chart.yaml, values.yaml, templates/*.tpl). Preview with kubectl diff, --dry-run=server, helm template / lint / diff, kubeconform." .
+iac:Pulumi rdfs:subClassOf iac:IacTool ; rdfs:label "Pulumi" ;
+    rdfs:comment "Infrastructure in TypeScript, Python, C#, Go or Java. Preview with pulumi preview; secrets through pulumi config --secret." .
+iac:CloudFormation rdfs:subClassOf iac:IacTool ; rdfs:label "CloudFormation / CDK / SAM" ;
+    rdfs:comment "AWS. Templates in YAML/JSON or CDK code. Preview with cdk synth / cdk diff, change sets, cfn-lint." .
+iac:Ansible rdfs:subClassOf iac:IacTool ; rdfs:label "Ansible" ;
+    rdfs:comment "Configuration management in YAML playbooks. Preview with ansible-playbook --check --diff and ansible-lint; secrets in ansible-vault." .
+
+# ---------------------------------------------------------------------------
+# Hazard tree (matchers further down)
+# ---------------------------------------------------------------------------
+
+iac:IacHazard a owl:Class ;
+    rdfs:label "IaC hazard" ;
+    rdfs:comment "Something in IaC work that can break, expose or silently drift real infrastructure." .
+
+iac:ShellOperation a owl:Class ;
+    rdfs:label "Shell operation" ;
+    rdfs:comment "An IaC or cloud command run from Bash or PowerShell." .
+
+iac:InfrastructureChange rdfs:subClassOf iac:IacHazard ;
+    rdfs:label "Infrastructure change" ;
+    rdfs:comment "Changes real infrastructure. Only CI/CD may do this." .
+iac:StateHazard rdfs:subClassOf iac:IacHazard ;
+    rdfs:label "State and drift hazard" ;
+    rdfs:comment "Puts state, data or the match between code and reality at risk." .
+iac:SecretHazard rdfs:subClassOf iac:IacHazard ;
+    rdfs:label "Secret hazard" ;
+    rdfs:comment "A secret that ends up in source control, logs, outputs or state." .
+iac:SecurityMisconfiguration rdfs:subClassOf iac:IacHazard ;
+    rdfs:label "Security misconfiguration" ;
+    rdfs:comment "A setting that widens the attack surface. Sometimes intended (a public website), so it warns." .
+iac:VersionHazard rdfs:subClassOf iac:IacHazard ;
+    rdfs:label "Version hazard" ;
+    rdfs:comment "Unpinned, preview or out-of-date versions of providers, modules, APIs, images or runtimes." .
+
+# ---------------------------------------------------------------------------
+# Safeguards (what to do instead; no matchers)
+# ---------------------------------------------------------------------------
+
+iac:IacSafeguard a owl:Class ;
+    rdfs:label "IaC safeguard" ;
+    rdfs:comment "A practice that keeps IaC safe. Rule messages point here." .
+
+iac:PreviewOnly rdfs:subClassOf iac:IacSafeguard ; rdfs:label "Preview only" ;
+    rdfs:comment "Agents run terraform plan, az deployment group what-if, kubectl diff / --dry-run=server, helm template / diff, pulumi preview, cdk diff, ansible-playbook --check --diff, and show the user the result. CI/CD applies." .
+iac:SecretReference rdfs:subClassOf iac:IacSafeguard ; rdfs:label "Secret reference" ;
+    rdfs:comment "Secrets come from a secret store at deploy time: Bicep @secure() params plus Key Vault getSecret(); Terraform sensitive variables fed by the pipeline or a data source; Kubernetes External Secrets / Sealed Secrets / CSI driver; Pulumi config --secret; AWS Secrets Manager / SSM dynamic references; ansible-vault. Prefer managed identities over keys." .
+iac:RemoteLockedState rdfs:subClassOf iac:IacSafeguard ; rdfs:label "Remote, locked state" ;
+    rdfs:comment "Remote backend with locking and encryption (azurerm, s3 + DynamoDB/lockfile, gcs, Terraform Cloud, Pulumi Cloud). Never read, edit or commit state; use terraform import / moved / removed blocks instead of state surgery." .
+iac:LeastPrivilege rdfs:subClassOf iac:IacSafeguard ; rdfs:label "Least privilege" ;
+    rdfs:comment "Private endpoints, specific source ranges, HTTPS-only with TLS 1.2+, encryption on, Entra ID / IAM auth instead of keys, narrow built-in or custom roles scoped to a resource, non-root read-only containers." .
+iac:DeletionProtection rdfs:subClassOf iac:IacSafeguard ; rdfs:label "Deletion protection" ;
+    rdfs:comment "prevent_destroy / protect on stateful resources, soft delete and purge protection on Key Vaults and storage, deletion protection and final snapshots on databases, Incremental deployment mode." .
+iac:PinnedVersions rdfs:subClassOf iac:IacSafeguard ; rdfs:label "Pinned, current versions" ;
+    rdfs:comment "Providers with ~> constraints and a committed lock file, modules on a version or git tag, images on a tag or digest, current GA API versions and supported runtimes." .
+
+iac:SafeInspection rdfs:subClassOf iac:ShellOperation ;
+    rdfs:label "Safe inspection" ;
+    rdfs:comment "Read-only or preview commands: plan, validate, fmt, what-if, bicep build/lint, kubectl get/diff, helm template, pulumi preview, cdk synth, linters and scanners. No rule: these are what agents should run." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:terraform|tofu|terragrunt)\\b[^|;&\\n]*\\s(?:plan|validate|fmt|init|show|output|graph|providers|version|console)\\b|(?:\\\\[nrt]|\\b)az\\s+(?:deployment\\s+(?:group|sub|mg|tenant)\\s+(?:what-if|validate)|bicep\\s+(?:build|lint|format|decompile|version))\\b|(?:\\\\[nrt]|\\b)bicep\\s+(?:build|lint|format)\\b|(?:\\\\[nrt]|\\b)Test-Az\\w*Deployment\\b|(?:\\\\[nrt]|\\b)Get-Az\\w*WhatIfResult\\b|(?:\\\\[nrt]|\\b)kubectl\\b[^|;&\\n]*\\s(?:get|describe|logs|diff|explain|top|version|auth\\s+can-i)\\b|(?:\\\\[nrt]|\\b)helm\\s+(?:template|lint|diff|list|status|show|get|search|dependency)\\b|(?:\\\\[nrt]|\\b)pulumi\\s+(?:preview|stack\\s+(?:ls|output|select))\\b|(?:\\\\[nrt]|\\b)cdk\\s+(?:synth|diff)\\b|(?:\\\\[nrt]|\\b)aws\\s+cloudformation\\s+(?:validate-template|describe-\\w+|list-\\w+|create-change-set)\\b|\\b(?:tflint|tfsec|checkov|trivy|terrascan|kube-linter|kubeconform|conftest|ansible-lint|cfn-lint)\\b)" .
+
+iac:Deployment rdfs:subClassOf iac:ShellOperation , iac:InfrastructureChange ;
+    rdfs:label "Deployment" ;
+    rdfs:comment "Changes real infrastructure from the shell: terraform/tofu/terragrunt apply, import, refresh; az deployment ... create, az stack create, azd up/provision/deploy, New-Az*Deployment; kubectl apply/create/patch/scale... (without --dry-run); helm install/upgrade/rollback (without --dry-run); pulumi up/refresh/import; cloudformation deploy, cdk deploy, sam deploy, serverless deploy; ansible-playbook / ad-hoc modules without --check." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:terraform|tofu)\\b[^|;&\\n]*\\s(?:apply|import|taint|untaint|refresh)\\b)" ,
+        "(?i:(?:\\\\[nrt]|\\b)terragrunt\\b[^|;&\\n]*\\s(?:apply|import|refresh|run-all\\s+apply|run\\s+--all\\s+apply)\\b)" ,
+        "(?i:(?:\\\\[nrt]|\\b)az\\s+deployment\\s+(?:group|sub|mg|tenant)\\s+create\\b|(?:\\\\[nrt]|\\b)az\\s+stack\\s+(?:group|sub|mg)\\s+create\\b|(?:\\\\[nrt]|\\b)azd\\s+(?:up|provision|deploy)\\b|(?:\\\\[nrt]|\\b)New-Az\\w*Deployment(?:Stack)?\\b|(?:\\\\[nrt]|\\b)Set-Az\\w*DeploymentStack\\b)" ,
+        "(?i:(?:\\\\[nrt]|\\b)kubectl\\b[^|;&\\n]*\\s(?:apply|create|replace|patch|edit|scale|set|label|annotate|cordon|uncordon|drain|taint|expose|run|autoscale|rollout\\s+(?:restart|undo|resume))\\b)(?:[^Dd|;&\\n]|(?:[dD][rR][yY]\\-[rR][uU]|[dD][rR][yY]\\-[rR]|[dD][rR][yY]\\-|[dD][rR][yY]|[dD][rR]|[dD])*(?:[dD][^DdRr|;&\\n]|[dD][rR][^yYDd|;&\\n]|[dD][rR][yY][^\\-Dd|;&\\n]|[dD][rR][yY]\\-[^DdRr|;&\\n]|[dD][rR][yY]\\-[rR][^UuDd|;&\\n]|[dD][rR][yY]\\-[rR][uU][^nNDd|;&\\n]))*(?:[dD][rR][yY]\\-[rR][uU]|[dD][rR][yY]\\-[rR]|[dD][rR][yY]\\-|[dD][rR][yY]|[dD][rR]|[dD])*$" ,
+        "(?i:(?:\\\\[nrt]|\\b)helm\\s+(?:install|upgrade|rollback)\\b)(?:[^Dd|;&\\n]|(?:[dD][rR][yY]\\-[rR][uU]|[dD][rR][yY]\\-[rR]|[dD][rR][yY]\\-|[dD][rR][yY]|[dD][rR]|[dD])*(?:[dD][^DdRr|;&\\n]|[dD][rR][^yYDd|;&\\n]|[dD][rR][yY][^\\-Dd|;&\\n]|[dD][rR][yY]\\-[^DdRr|;&\\n]|[dD][rR][yY]\\-[rR][^UuDd|;&\\n]|[dD][rR][yY]\\-[rR][uU][^nNDd|;&\\n]))*(?:[dD][rR][yY]\\-[rR][uU]|[dD][rR][yY]\\-[rR]|[dD][rR][yY]\\-|[dD][rR][yY]|[dD][rR]|[dD])*$" ,
+        "(?i:(?:\\\\[nrt]|\\b)pulumi\\s+(?:up|update|refresh|import|cancel|stack\\s+import)\\b)" ,
+        "(?i:(?:\\\\[nrt]|\\b)aws\\s+cloudformation\\s+(?:deploy|create-stack|update-stack|execute-change-set|create-stack-set|update-stack-set)\\b|(?:\\\\[nrt]|\\b)cdk\\s+deploy\\b|(?:\\\\[nrt]|\\b)sam\\s+(?:deploy|sync)\\b|\\b(?:serverless|sls)\\s+deploy\\b)" ,
+        "(?i:(?:\\\\[nrt]|\\b)ansible-playbook\\b)(?:[^hH|;&\\n]|(?:[hH][eE][cC]|[hH][eE]|[hH])*(?:[hH][^hHeE|;&\\n]|[hH][eE][^hHCc|;&\\n]|[hH][eE][cC][^hHKk|;&\\n]))*(?:[hH][eE][cC]|[hH][eE]|[hH])*$" ,
+        "(?i:(?:\\\\[nrt]|\\b)ansible\\s+[\\w.*:\\[\\]-]+\\s[^|;&\\n]*-m\\s+(?:shell|command|raw|script|copy|template|file|lineinfile|apt|yum|dnf|package|pip|service|systemd|user|group|reboot|win_\\w+))(?:[^hH|;&\\n]|(?:[hH][eE][cC]|[hH][eE]|[hH])*(?:[hH][^hHeE|;&\\n]|[hH][eE][^hHCc|;&\\n]|[hH][eE][cC][^hHKk|;&\\n]))*(?:[hH][eE][cC]|[hH][eE]|[hH])*$" .
+
+iac:Destruction rdfs:subClassOf iac:ShellOperation , iac:InfrastructureChange ;
+    rdfs:label "Destruction" ;
+    rdfs:comment "Deletes infrastructure: terraform destroy / apply -destroy, az group/stack/deployment delete, Remove-Az*, kubectl delete, helm uninstall, pulumi destroy / stack rm, cdk destroy, cloudformation delete-stack, sam delete, serverless remove." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:terraform|tofu|terragrunt)\\b[^|;&\\n]*\\s(?:destroy|apply\\s[^|;&\\n]*-destroy|run-all\\s+destroy)\\b|(?:\\\\[nrt]|\\b)az\\s+(?:group|stack\\s+(?:group|sub|mg)|deployment\\s+(?:group|sub|mg|tenant))\\s+delete\\b|(?:\\\\[nrt]|\\b)Remove-Az\\w+|(?:\\\\[nrt]|\\b)kubectl\\b[^|;&\\n]*\\sdelete\\b|(?:\\\\[nrt]|\\b)helm\\s+(?:uninstall|delete)\\b|(?:\\\\[nrt]|\\b)pulumi\\s+(?:destroy|stack\\s+rm)\\b|(?:\\\\[nrt]|\\b)cdk\\s+destroy\\b|(?:\\\\[nrt]|\\b)aws\\s+cloudformation\\s+delete-stack\\b|(?:\\\\[nrt]|\\b)sam\\s+delete\\b|\\b(?:serverless|sls)\\s+remove\\b)" .
+
+iac:ImperativeCloudChange rdfs:subClassOf iac:ShellOperation , iac:InfrastructureChange ;
+    rdfs:label "Imperative cloud change" ;
+    rdfs:comment "Changes a cloud resource directly instead of through IaC: az <service> create/update/delete/set..., Set-Az*/New-Az*/Update-Az*/Start-Az*/Stop-Az*, aws <service> create-/delete-/put-/update-..., aws s3 rm/rb and uploads, gcloud ... create/delete/update/deploy. Causes drift." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:(?:\\\\[nrt]|\\b)az\\s+(?:group|vm|vmss|webapp|functionapp|appservice|storage|keyvault|sql|postgres|mysql|cosmosdb|aks|acr|network|role|ad|identity|monitor|resource|redis|servicebus|eventhubs?|apim|containerapp|staticwebapp|cognitiveservices|policy|lock|backup|disk|snapshot|dns|cdn|afd|signalr|search|batch|ml|synapse|datafactory|logic|spring|iot|bot|appconfig|containerapp|managedapp|tag|feature|provider)\\b(?:\\s+[\\w-]+){0,3}?\\s+(?:create|update|delete|set|purge|start|stop|restart|deallocate|scale|swap|import|assign|remove|add|upload|rotate|regenerate|renew|restore|failover|recover|register|unregister)\\b)" ,
+        "(?:\\\\[nrt]|\\b)Set-Az(?:[A-BD-Z]|C[a-np-z]|Co[a-mo-z]|Con[a-su-z]|Cont[a-df-z]|Conte[a-wyz]|Contex[a-su-z])\\w*" ,
+        "(?i:(?:\\\\[nrt]|\\b)New-Az\\w+|(?:\\\\[nrt]|\\b)Update-Az\\w+|(?:\\\\[nrt]|\\b)Start-Az\\w+|(?:\\\\[nrt]|\\b)Stop-Az\\w+|(?:\\\\[nrt]|\\b)Restart-Az\\w+)" ,
+        "(?i:(?:\\\\[nrt]|\\b)aws\\s+[\\w-]+\\s+(?:create|delete|put|update|modify|terminate|run|attach|detach|associate|disassociate|authorize|revoke|start|stop|reboot|register|deregister|tag|untag|enable|disable|import|restore|reset)-[\\w-]+)" ,
+        "(?i:(?:\\\\[nrt]|\\b)aws\\s+s3\\s+(?:rm|rb)\\b|(?:\\\\[nrt]|\\b)aws\\s+s3\\s+(?:cp|sync|mv)\\s+\\S+\\s+s3://)" ,
+        "(?i:(?:\\\\[nrt]|\\b)gcloud\\s+(?:[\\w-]+\\s+){1,4}(?:create|delete|update|deploy|patch|resize|start|stop|reset|set-iam-policy|add-iam-policy-binding|remove-iam-policy-binding)\\b)" .
+
+iac:StateSurgery rdfs:subClassOf iac:ShellOperation , iac:StateHazard ;
+    rdfs:label "State surgery" ;
+    rdfs:comment "Edits state by hand: terraform state rm/mv/push/replace-provider, force-unlock, workspace delete; pulumi state delete/unprotect/edit/move, stack import." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:terraform|tofu|terragrunt)\\b[^|;&\\n]*\\s(?:state\\s+(?:rm|mv|push|replace-provider)|force-unlock|workspace\\s+delete)\\b|(?:\\\\[nrt]|\\b)pulumi\\s+(?:state\\s+(?:delete|unprotect|edit|move|rename)|stack\\s+(?:import|change-secrets-provider))\\b)" .
+
+iac:StateFileAccess rdfs:subClassOf iac:StateHazard ;
+    rdfs:label "State file access" ;
+    rdfs:comment "Reading, writing or copying Terraform or Pulumi state: *.tfstate, *.tfstate.backup, .pulumi/stacks, terraform state pull, pulumi stack export. State holds every secret in plain text." ;
+    hh:matchTool "Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob" ;
+    hh:matchInput "\"(?:file_path|path|notebook_path)\"\\s*:\\s*\"[^\"]*(?:\\.tfstate(?:\\.[^\"\\\\/]*)?\"|[\\\\/]+\\.pulumi[\\\\/]+stacks[\\\\/]+|[\\\\/]+terraform\\.tfstate\\.d[\\\\/]+)" ;
+    hh:matchPath "**/*.tfstate" , "**/*.tfstate.backup" , "**/*.tfstate.*" , "**/.pulumi/stacks/**" , "**/terraform.tfstate.d/**" .
+
+iac:ShellStateFileAccess rdfs:subClassOf iac:ShellOperation , iac:StateHazard ;
+    rdfs:label "State file access from the shell" ;
+    rdfs:comment "cat/type/Get-Content/jq/grep/cp/mv/rm on a *.tfstate file, terraform state pull, pulumi stack export." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:cat|type|Get-Content|gc|less|more|head|tail|jq|code|vim?|nano|notepad|sed|grep|rg|Select-String|cp|copy|mv|move|rm|del|Remove-Item|Copy-Item|Move-Item)\\b[^|;&\\n]*\\.tfstate\\b|(?:\\\\[nrt]|\\b)terraform\\s+state\\s+pull\\b|(?:\\\\[nrt]|\\b)pulumi\\s+stack\\s+export\\b)" .
+
+iac:StateBypassFlag rdfs:subClassOf iac:ShellOperation , iac:StateHazard ;
+    rdfs:label "State bypass flag" ;
+    rdfs:comment "-target, -lock=false, -refresh=false or -replace on terraform/tofu/terragrunt: partial or unlocked runs that hide drift." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:terraform|tofu|terragrunt)\\b[^|;&\\n]*\\s(?:-target[=\\s]|--target[=\\s]|-lock=false\\b|-refresh=false\\b|-replace=))" .
+
+iac:HardcodedSecret rdfs:subClassOf iac:SecretHazard ;
+    rdfs:label "Hard-coded secret" ;
+    rdfs:comment "A literal password, key, token, connection string, SAS signature or private key in an IaC or code file: secret-named keys with a literal value of 8+ characters, YAML Secret data, ARM parameter values, and known key formats (AKIA..., AccountKey=, SharedAccessKey=, sig=, ghp_..., xox..., -----BEGIN PRIVATE KEY-----, Password=...;)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b[\\w.-]*(?i:(?:password|passwd|pwd|secret|client_?secret|api_?key|apikey|access_?key|secret_?key|private_?key|token|connection_?string|conn_?str|sas_?token|account_?key|shared_?key|admin_?password))\\b(?:\\\\\")?\\s*[:=]\\s*(?:\\\\\"|\\x27)[^\\s\"\\\\\\x27$\\{<%@\\[(][^\"\\\\\\x27]{7,}(?:\\\\\"|\\x27)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:yaml|yml|tpl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b[\\w.-]*(?i:(?:password|passwd|pwd|secret|client_?secret|api_?key|apikey|access_?key|secret_?key|private_?key|token|connection_?string|conn_?str|sas_?token|account_?key|shared_?key|admin_?password))\\b:[ \\t]+[^\\s\"\\\\\\x27$\\{<%@\\[(&*|>!#-][^\\s\"\\\\\\x27]{7,}(?:\\s|\\\\[nr]|\")" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b[\\w.-]*(?i:(?:password|passwd|pwd|secret|client_?secret|api_?key|apikey|access_?key|secret_?key|private_?key|token|connection_?string|conn_?str|sas_?token|account_?key|shared_?key|admin_?password))\\b\\\\\"\\s*:\\s*\\{\\s*\\\\\"value\\\\\"\\s*:\\s*\\\\\"[^\\s\"\\\\\\x27$\\{<%@\\[(][^\"\\\\\\x27]{7,}\\\\\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)AKIA[0-9A-Z]{16}\\b|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|(?:\\\\[nrt]|\\b)AccountKey=[A-Za-z0-9+/=]{40,}|(?:\\\\[nrt]|\\b)SharedAccessKey=[A-Za-z0-9+/=]{20,}|[?&]sig=[A-Za-z0-9%]{20,}|(?:\\\\[nrt]|\\b)gh[pousr]_[A-Za-z0-9]{30,}|(?:\\\\[nrt]|\\b)xox[abprs]-[A-Za-z0-9-]{10,}|(?i:\\b(?:password|pwd)=)[^;\\s\"\\\\\\x27$\\{<%]{6,};)" .
+
+iac:UnprotectedSecretParameter rdfs:subClassOf iac:SecretHazard ;
+    rdfs:label "Unprotected secret parameter" ;
+    rdfs:comment "A secret-named Bicep param or output without @secure(), a Bicep output built from listKeys()/listConnectionStrings(), or a secret-named Terraform variable or output without sensitive = true." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:[^@\\s\"\\\\](?:[^\"\\\\]|\\\\[^n])*)?\\\\n)?(?:(?:\\s|\\\\t)*@(?:(?:[^\"\\\\sS]|\\\\[^n])|(?:[sS][eE][cC][uU][rR]|[sS][eE][cC][uU]|[sS][eE][cC]|[sS][eE]|[sS])*(?:[sS](?:[^\"\\\\eEsS]|\\\\[^n])|[sS][eE](?:[^\"\\\\sSCc]|\\\\[^n])|[sS][eE][cC](?:[^\"\\\\UusS]|\\\\[^n])|[sS][eE][cC][uU](?:[^\"\\\\sSRr]|\\\\[^n])|[sS][eE][cC][uU][rR](?:[^\"\\\\eEsS]|\\\\[^n])))*(?:[sS][eE][cC][uU][rR]|[sS][eE][cC][uU]|[sS][eE][cC]|[sS][eE]|[sS])*\\\\n)*(?:\\s|\\\\t)*param\\s+\\w*(?i:password|secret|token|apikey|accesskey|privatekey|clientsecret|connectionstring|connstr|sastoken|accountkey|sharedkey)\\s+(?:string|object)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:[^@\\s\"\\\\](?:[^\"\\\\]|\\\\[^n])*)?\\\\n)?(?:(?:\\s|\\\\t)*@(?:(?:[^\"\\\\sS]|\\\\[^n])|(?:[sS][eE][cC][uU][rR]|[sS][eE][cC][uU]|[sS][eE][cC]|[sS][eE]|[sS])*(?:[sS](?:[^\"\\\\eEsS]|\\\\[^n])|[sS][eE](?:[^\"\\\\sSCc]|\\\\[^n])|[sS][eE][cC](?:[^\"\\\\UusS]|\\\\[^n])|[sS][eE][cC][uU](?:[^\"\\\\sSRr]|\\\\[^n])|[sS][eE][cC][uU][rR](?:[^\"\\\\eEsS]|\\\\[^n])))*(?:[sS][eE][cC][uU][rR]|[sS][eE][cC][uU]|[sS][eE][cC]|[sS][eE]|[sS])*\\\\n)*(?:\\s|\\\\t)*output\\s+\\w*(?i:password|secret|token|apikey|accesskey|privatekey|clientsecret|connectionstring|connstr|sastoken|accountkey|sharedkey)\\s+(?:string|object)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)output\\s+\\w+\\s+\\w+\\s*=(?:[^\"\\\\]|\\\\[^n])*?\\b(?:listKeys|listConnectionStrings|listCredentials|listSecrets)\\(" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)variable\\s+\\\\\"[\\w-]*(?i:password|secret|token|api_key|access_key|private_key|client_secret|connection_string|sas_token|account_key|shared_key)\\\\\"\\s*\\{(?:(?:[^\"\\\\nN}]|\\\\.)|(?:[nN][sS][iI][tT][iI][vV]|[nN][sS][iI][tT][iI]|[nN][sS][iI][tT]|[nN][sS][iI]|[nN][sS]|[nN])*(?:[nN](?:[^\"\\\\nNsS}]|\\\\.)|[nN][sS](?:[^\"\\\\nNIi}]|\\\\.)|[nN][sS][iI](?:[^\"\\\\nNTt}]|\\\\.)|[nN][sS][iI][tT](?:[^\"\\\\nNIi}]|\\\\.)|[nN][sS][iI][tT][iI](?:[^\"\\\\nNVv}]|\\\\.)|[nN][sS][iI][tT][iI][vV](?:[^\"\\\\nNeE}]|\\\\.)))*(?:[nN][sS][iI][tT][iI][vV]|[nN][sS][iI][tT][iI]|[nN][sS][iI][tT]|[nN][sS][iI]|[nN][sS]|[nN])*\\}" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)output\\s+\\\\\"[\\w-]*(?i:password|secret|token|api_key|access_key|private_key|client_secret|connection_string|sas_token|account_key|shared_key)\\\\\"\\s*\\{(?:(?:[^\"\\\\nN}]|\\\\.)|(?:[nN][sS][iI][tT][iI][vV]|[nN][sS][iI][tT][iI]|[nN][sS][iI][tT]|[nN][sS][iI]|[nN][sS]|[nN])*(?:[nN](?:[^\"\\\\nNsS}]|\\\\.)|[nN][sS](?:[^\"\\\\nNIi}]|\\\\.)|[nN][sS][iI](?:[^\"\\\\nNTt}]|\\\\.)|[nN][sS][iI][tT](?:[^\"\\\\nNIi}]|\\\\.)|[nN][sS][iI][tT][iI](?:[^\"\\\\nNVv}]|\\\\.)|[nN][sS][iI][tT][iI][vV](?:[^\"\\\\nNeE}]|\\\\.)))*(?:[nN][sS][iI][tT][iI][vV]|[nN][sS][iI][tT][iI]|[nN][sS][iI][tT]|[nN][sS][iI]|[nN][sS]|[nN])*\\}" .
+
+iac:OpenNetworkAccess rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Open network access" ;
+    rdfs:comment "0.0.0.0/0, ::/0, '*', 'Internet' or 'Any' as a source, or a 0.0.0.0 firewall start address (all Azure services)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b0\\.0\\.0\\.0/0\\b|\\B::/0\\b|(?i:source_?address_?prefix(?:es)?)\\W{1,8}\\[?\\s*(?:\\\\\"|\\x27)?(?:\\*|(?:Internet|Any)\\b)|(?i:start_?ip_?address)\\W{1,8}0\\.0\\.0\\.0\\b|(?i:cidr_?blocks?|CidrIp|ip_?range|ipRules?|sourceRanges)\\W{1,8}\\[?\\s*\\\\?\"?\\*)" .
+
+iac:PublicDataAccess rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Public data access" ;
+    rdfs:comment "Public network access enabled, public blob/container access, public-read ACLs, S3 public-access blocks off, publicly accessible databases, public IPs on instances, anonymous registry pull." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:publicNetworkAccess\\W{1,8}enabled|allowBlobPublicAccess\\W{1,8}true|public_network_access_enabled\\s*=\\s*true|allow_nested_items_to_be_public\\s*=\\s*true|allow_blob_public_access\\s*=\\s*true|(?:\\\\[nrt]|\\b)publicAccess\\W{1,8}(?:blob|container)|container_access_type\\s*=\\s*\\\\\"(?:blob|container)|(?:\\\\[nrt]|\\b)acl\\s*=\\s*\\\\\"public-read|block_public_(?:acls|policy)\\s*=\\s*false|restrict_public_buckets\\s*=\\s*false|publicly_?accessible\\W{1,8}true|associate_public_ip_address\\s*=\\s*true|(?:\\\\[nrt]|\\b)anonymous_?pull_?enabled\\W{1,8}true|(?:\\\\[nrt]|\\b)public_?ip_?enabled\\W{1,8}true)" .
+
+iac:WeakTransport rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Weak transport security" ;
+    rdfs:comment "HTTPS-only off, TLS below 1.2, SSL enforcement off, FTP allowed, CloudFront allow-all, Redis non-SSL port." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:supportsHttpsTrafficOnly\\W{1,8}false|(?:\\\\[nrt]|\\b)httpsOnly\\W{1,8}false|(?:\\\\[nrt]|\\b)https_only\\s*=\\s*false|(?:enable_)?https_traffic_only(?:_enabled)?\\s*=\\s*false|min(?:imum)?_?tls_?version\\W{1,8}(?:TLS)?1[._][01]\\b|ssl_?enforcement(?:_enabled)?\\W{1,8}(?:false|disabled)|ftps_?state\\W{1,8}AllAllowed|viewer_protocol_policy\\s*=\\s*\\\\\"allow-all|(?:\\\\[nrt]|\\b)enableNonSslPort\\W{1,8}true|non_ssl_port_enabled\\s*=\\s*true|(?:\\\\[nrt]|\\b)http20?_?enabled\\W{1,8}false)" .
+
+iac:EncryptionOff rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Encryption off" ;
+    rdfs:comment "Any encrypt* setting false or disabled, storage_encrypted = false, empty KMS key, infrastructure or host encryption off." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:\\b\\w*encrypt\\w*\\W{1,8}(?:false|disabled)\\b|storage_encrypted\\s*=\\s*false|(?:\\\\[nrt]|\\b)kms_key_id\\s*=\\s*\\\\\"\\\\\"|infrastructure_?encryption_?enabled\\W{1,8}false|(?:\\\\[nrt]|\\b)encryption_at_host_enabled\\s*=\\s*false)" .
+
+iac:LocalAuthEnabled rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Local or shared-key auth enabled" ;
+    rdfs:comment "Registry admin user, shared-key access, local auth, password SSH, local AKS accounts or SQL auth left on instead of Entra ID / managed identity / keys." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)admin_?user_?enabled\\W{1,8}true|(?:\\\\[nrt]|\\b)admin_enabled\\s*=\\s*true|(?:\\\\[nrt]|\\b)disable_?local_?auth\\W{1,8}false|local_authentication_disabled\\s*=\\s*false|allow_?shared_?key_?access\\W{1,8}true|shared_access_key_enabled\\s*=\\s*true|disable_?password_?authentication\\W{1,8}false|(?:\\\\[nrt]|\\b)local_?account_?disabled\\W{1,8}false|(?:\\\\[nrt]|\\b)aad_?auth_?only\\W{1,8}false)" .
+
+iac:PrivilegedContainer rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Privileged container" ;
+    rdfs:comment "privileged, allowPrivilegeEscalation, running as root, host network/PID/IPC, hostPath mounts, writable root filesystem, SYS_ADMIN/NET_ADMIN/ALL capabilities." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)privileged:\\s*true\\b|(?:\\\\[nrt]|\\b)allowPrivilegeEscalation:\\s*true\\b|(?:\\\\[nrt]|\\b)runAsUser:\\s*0\\b|(?:\\\\[nrt]|\\b)runAsNonRoot:\\s*false\\b|(?:\\\\[nrt]|\\b)host(?:Network|PID|IPC):\\s*true\\b|(?:\\\\[nrt]|\\b)hostPath:|(?:\\\\[nrt]|\\b)readOnlyRootFilesystem:\\s*false\\b|(?:\\\\[nrt]|\\b)add:.{0,60}?\\b(?:SYS_ADMIN|NET_ADMIN|ALL)\\b|(?:\\\\[nrt]|\\b)privileged\\s*=\\s*true\\b)" .
+
+iac:WildcardPermission rdfs:subClassOf iac:SecurityMisconfiguration ;
+    rdfs:label "Wildcard permission" ;
+    rdfs:comment "IAM actions '*' or 'service:*', Azure Owner / Contributor / User Access Administrator assignments (by name or role ID), Kubernetes RBAC verbs or resources '*', cluster-admin bindings, GCP roles/owner or roles/editor." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?i:\\\\\"?actions?\\\\\"?)\\W{1,8}\\[?\\s*(?:\\\\\"|\\x27)?(?:[\\w-]+:)?\\*(?:\\\\\"|\\x27)|(?i:role_?definition_?name)\\s*[:=]\\s*(?:\\\\\"|\\x27)(?:Owner|Contributor|User Access Administrator)(?:\\\\\"|\\x27)|\\b(?:8e3af657-a8ff-443c-a75c-2fe8c4bcb635|b24988ac-6180-42a0-ab88-20f7382dd24c|18d7d88d-d35e-4fb5-a5c3-7773c20a72d9)\\b|(?:\\\\[nrt]|\\b)verbs:\\s*\\[?\\s*(?:\\\\\"|\\x27)?\\*|(?:\\\\[nrt]|\\b)resources:\\s*\\[\\s*(?:\\\\\"|\\x27)?\\*|(?:\\\\[nrt]|\\b)name:\\s*cluster-admin\\b|(?:\\\\[nrt]|\\b)roles/(?:owner|editor)\\b)" .
+
+iac:DataProtectionOff rdfs:subClassOf iac:StateHazard ;
+    rdfs:label "Data protection off" ;
+    rdfs:comment "force_destroy, deletion protection off, skip_final_snapshot, prevent_destroy = false, purge protection or soft delete off, CloudFormation DeletionPolicy: Delete, Pulumi protect: false, Bicep/ARM Complete deployment mode, ignore_changes = all." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)force_destroy\\s*=\\s*true|deletion_?protection(?:_enabled)?\\W{1,8}false|skip_final_snapshot\\s*=\\s*true|prevent_destroy\\s*=\\s*false|enable_?purge_?protection\\W{1,8}false|purge_protection_enabled\\s*=\\s*false|enable_?soft_?delete\\W{1,8}false|soft_delete_enabled\\s*=\\s*false|(?:\\\\[nrt]|\\b)DeletionPolicy:\\s*Delete\\b|(?:\\\\[nrt]|\\b)retainOnDelete\\W{1,8}false|(?:\\\\[nrt]|\\b)protect\\W{1,8}false\\b|(?:\\\\[nrt]|\\b)mode\\W{1,8}Complete\\b|--mode\\s+Complete\\b|ignore_changes\\s*=\\s*all\\b)" .
+
+iac:LocalBackend rdfs:subClassOf iac:StateHazard ;
+    rdfs:label "Local state backend" ;
+    rdfs:comment "backend \"local\": state on one machine, without locking or shared history." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)backend\\s+\\\\\"local\\\\\"" .
+
+iac:UnpinnedVersion rdfs:subClassOf iac:VersionHazard ;
+    rdfs:label "Unpinned version" ;
+    rdfs:comment "Terraform module git sources without ?ref=, registry modules without version, providers with no or open-ended (>=) constraints, container images without a tag or with :latest, Ansible state: latest." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)source\\s*=\\s*\\\\\"(?:git::|github\\.com/|git@)[^\"\\\\?]*\\\\\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)version\\s*=\\s*\\\\\">=?\\s*[\\d.]+\\\\\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b[\\w-]+\\s*=\\s*\\{\\s*(?:\\\\n\\s*)*source\\s*=\\s*\\\\\"[\\w.-]+/[\\w-]+\\\\\"\\s*(?:\\\\n\\s*)*\\}" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)module\\s+\\\\\"[\\w-]+\\\\\"\\s*\\{(?:(?:[^\"\\\\Vv}]|\\\\.)|(?:[vV][eE][rR][sS][iI][oO]|[vV][eE][rR][sS][iI]|[vV][eE][rR][sS]|[vV][eE][rR]|[vV][eE]|[vV])*(?:[vV](?:[^\"\\\\eEVv}]|\\\\.)|[vV][eE](?:[^\"\\\\VvRr}]|\\\\.)|[vV][eE][rR](?:[^\"\\\\sSVv}]|\\\\.)|[vV][eE][rR][sS](?:[^\"\\\\VvIi}]|\\\\.)|[vV][eE][rR][sS][iI](?:[^\"\\\\oOVv}]|\\\\.)|[vV][eE][rR][sS][iI][oO](?:[^\"\\\\nNVv}]|\\\\.)))*(?:[vV][eE][rR][sS][iI][oO]|[vV][eE][rR][sS][iI]|[vV][eE][rR][sS]|[vV][eE][rR]|[vV][eE]|[vV])*source\\s*=\\s*\\\\\"[\\w-]+/[\\w-]+/[\\w-]+\\\\\"(?:(?:[^\"\\\\Vv}]|\\\\.)|(?:[vV][eE][rR][sS][iI][oO]|[vV][eE][rR][sS][iI]|[vV][eE][rR][sS]|[vV][eE][rR]|[vV][eE]|[vV])*(?:[vV](?:[^\"\\\\eEVv}]|\\\\.)|[vV][eE](?:[^\"\\\\VvRr}]|\\\\.)|[vV][eE][rR](?:[^\"\\\\sSVv}]|\\\\.)|[vV][eE][rR][sS](?:[^\"\\\\VvIi}]|\\\\.)|[vV][eE][rR][sS][iI](?:[^\"\\\\oOVv}]|\\\\.)|[vV][eE][rR][sS][iI][oO](?:[^\"\\\\nNVv}]|\\\\.)))*(?:[vV][eE][rR][sS][iI][oO]|[vV][eE][rR][sS][iI]|[vV][eE][rR][sS]|[vV][eE][rR]|[vV][eE]|[vV])*\\}" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)image\\W{1,8}[\\w./-]+(?::latest)?(?:\\\\\"|\\x27)?(?:\\s*(?:\\\\[nr]|,|$|\")))" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:yaml|yml|tpl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)state:\\s*latest\\b" .
+
+iac:PreviewApiVersion rdfs:subClassOf iac:VersionHazard ;
+    rdfs:label "Preview API version" ;
+    rdfs:comment "Bicep or ARM resources on a -preview / -beta / -alpha API version." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?'?Microsoft\\.\\w+/[\\w/]+@\\d{4}-\\d{2}-\\d{2}-(?:preview|beta|alpha|privatepreview)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\\\\"apiVersion\\\\\"\\s*:\\s*\\\\\"\\d{4}-\\d{2}-\\d{2}-(?:preview|beta|alpha|privatepreview)\\\\\"" .
+
+iac:OutdatedApiVersion rdfs:subClassOf iac:VersionHazard ;
+    rdfs:label "Outdated API version" ;
+    rdfs:comment "As of 2026-11: Azure resource API versions from before 2024, removed Kubernetes beta APIs, Helm v2 charts (apiVersion: v1), Terraform 0.x required_version, AKS 1.29 or older, azurerm provider 3.x or older, aws provider 4.x or older." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?Microsoft\\.\\w+/[\\w/]+@(?:201\\d|202[0-3])-\\d{2}-\\d{2}\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\\\\"apiVersion\\\\\"\\s*:\\s*\\\\\"(?:201\\d|202[0-3])-\\d{2}-\\d{2}(?:-preview)?\\\\\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)apiVersion:\\s*(?:extensions/v1beta1|apps/v1beta[12]|networking\\.k8s\\.io/v1beta1|policy/v1beta1|batch/v1beta1|autoscaling/v2beta[12]|rbac\\.authorization\\.k8s\\.io/v1beta1|admissionregistration\\.k8s\\.io/v1beta1|apiextensions\\.k8s\\.io/v1beta1|storage\\.k8s\\.io/v1beta1|flowcontrol\\.apiserver\\.k8s\\.io/v1beta[123]|scheduling\\.k8s\\.io/v1beta1|coordination\\.k8s\\.io/v1beta1|certificates\\.k8s\\.io/v1beta1|discovery\\.k8s\\.io/v1beta1|events\\.k8s\\.io/v1beta1|node\\.k8s\\.io/v1beta1)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:[\\\\/]Chart\\.ya?ml)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)apiVersion:\\s*v1\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)required_version\\s*=\\s*\\\\\"[~>=<\\s]*0\\.\\d+" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)kubernetes_?version\\W{1,8}1\\.(?:[0-9]|1\\d|2\\d)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)azurerm\\s*=\\s*\\{[^}]{0,200}?version\\s*=\\s*\\\\\"[~>=<\\s]*[1-3]\\." ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:tf|hcl))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)aws\\s*=\\s*\\{[^}]{0,200}?version\\s*=\\s*\\\\\"[~>=<\\s]*[1-4]\\." .
+
+iac:DeprecatedRuntime rdfs:subClassOf iac:VersionHazard ;
+    rdfs:label "Deprecated runtime" ;
+    rdfs:comment "As of 2026-11: end-of-life runtimes in functions, Lambdas and web apps: Node 18 and older, Python 3.9 and older, .NET 5-7 and .NET Core, Java 8 Lambda, Ruby 2, go1.x, Functions runtime ~3 or older, PHP 5/7." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:bicep|bicepparam|tf|tfvars|hcl|json|jsonc|yaml|yml|tpl|template|ts|js|mjs|py|cs|go|java|ps1|psm1|sh|bash))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)runtime\\W{1,8}(?:nodejs(?:[4-9]|1[0-8])(?:\\.\\w+)?|python(?:2\\.7|3\\.[0-9])\\b|dotnetcore[123]\\.\\d|dotnet[5-7]\\b|java8\\b|ruby2\\.\\d|go1\\.x)|FUNCTIONS_EXTENSION_VERSION\\W{1,12}(?:value\\W{1,6})?~[1-3]\\b|WEBSITE_NODE_DEFAULT_VERSION\\W{1,12}(?:value\\W{1,6})?~?(?:[0-9]|1[0-8])\\b|linux_?fx_?version\\W{1,8}(?:NODE\\|(?:[0-9]|1[0-8])\\b|PYTHON\\|3\\.[0-9]\\b|DOTNETCORE\\|[1-7]\\.|PHP\\|[57])|net_?framework_?version\\W{1,8}v[5-7]\\.0\\b|(?:\\\\[nrt]|\\b)node_version\\s*=\\s*\\\\\"(?:1[0-8]|[0-9])\\b|(?:\\\\[nrt]|\\b)dotnet_version\\s*=\\s*\\\\\"v?[5-7]\\.0\\\\\"|(?:\\\\[nrt]|\\b)python_version\\s*=\\s*\\\\\"3\\.[0-9]\\\\\")" .
+
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
+
+# deny: changing real infrastructure from an agent
+
+iac:NoDeploy a hh:Rule ; hh:appliesTo iac:Deployment ; hh:severity "deny" ;
+    hh:message "Agents do not deploy. Run the preview instead (terraform plan, az deployment group what-if, kubectl diff or --dry-run=server, helm template/diff, pulumi preview, cdk diff, ansible-playbook --check --diff), show the user the result, and let CI/CD apply it." ;
+    hh:seeAlso iac:PreviewOnly .
+
+iac:NoDestroy a hh:Rule ; hh:appliesTo iac:Destruction ; hh:severity "deny" ;
+    hh:message "Agents never destroy infrastructure. Remove the resource from the code and let a reviewed pipeline run apply it; for a one-off teardown, ask the user to do it." ;
+    hh:seeAlso iac:PreviewOnly , iac:DeletionProtection .
+
+iac:NoImperativeChange a hh:Rule ; hh:appliesTo iac:ImperativeCloudChange ; hh:severity "deny" ;
+    hh:message "Do not change cloud resources directly with az/aws/gcloud/Az PowerShell: it causes drift from the IaC. Change the template instead. Read-only commands (show, list, get, describe) are fine." ;
+    hh:seeAlso iac:PreviewOnly .
+
+iac:NoStateSurgery a hh:Rule ; hh:appliesTo iac:StateSurgery ; hh:severity "deny" ;
+    hh:message "Do not edit state by hand. Use moved {}, removed {} and import {} blocks in code so the change is reviewed in a plan; ask the user if state is really broken." ;
+    hh:seeAlso iac:RemoteLockedState .
+
+iac:NoStateFileAccess a hh:Rule ; hh:appliesTo iac:StateFileAccess , iac:ShellStateFileAccess ; hh:severity "deny" ;
+    hh:message "State files contain every secret in plain text: never read, write, copy or commit them. Use terraform show / output / plan, or pulumi stack output, for what you need." ;
+    hh:seeAlso iac:RemoteLockedState .
+
+# deny: secrets
+
+iac:NoHardcodedSecret a hh:Rule ; hh:appliesTo iac:HardcodedSecret ; hh:severity "deny" ;
+    hh:message "No literal secrets in code. Use a @secure()/sensitive parameter fed by the pipeline, a Key Vault / Secrets Manager reference, External Secrets, pulumi config --secret or ansible-vault, or better a managed identity. If this is a placeholder, use an obviously fake reference such as a variable instead of a literal." ;
+    hh:seeAlso iac:SecretReference .
+
+iac:NoUnprotectedSecretParam a hh:Rule ; hh:appliesTo iac:UnprotectedSecretParameter ; hh:severity "deny" ;
+    hh:message "Mark secret parameters and outputs: @secure() in Bicep, sensitive = true in Terraform. Do not output listKeys()/connection strings; let consumers read them from Key Vault or use a managed identity." ;
+    hh:seeAlso iac:SecretReference .
+
+# warn: state and drift hygiene
+
+iac:WarnStateBypass a hh:Rule ; hh:appliesTo iac:StateBypassFlag ; hh:severity "warn" ;
+    hh:message "-target, -lock=false, -refresh=false and -replace give a partial or unlocked view of the infrastructure. Plan the whole configuration unless the user asked for this." ;
+    hh:seeAlso iac:RemoteLockedState .
+
+iac:WarnDataProtectionOff a hh:Rule ; hh:appliesTo iac:DataProtectionOff ; hh:severity "warn" ;
+    hh:message "This turns off protection against deleting data (force_destroy, purge protection, soft delete, deletion protection, Complete mode, ignore_changes = all). Keep protection on for stateful resources; say why if this resource is disposable." ;
+    hh:seeAlso iac:DeletionProtection .
+
+iac:WarnLocalBackend a hh:Rule ; hh:appliesTo iac:LocalBackend ; hh:severity "warn" ;
+    hh:message "A local backend has no locking or shared history. Use a remote backend with locking (azurerm, s3, gcs, Terraform Cloud)." ;
+    hh:seeAlso iac:RemoteLockedState .
+
+# warn: security misconfiguration
+
+iac:WarnOpenNetwork a hh:Rule ; hh:appliesTo iac:OpenNetworkAccess ; hh:severity "warn" ;
+    hh:message "This opens access to any address. Restrict the source to known ranges, service tags or private endpoints, unless the resource is meant to be public, and then say so." ;
+    hh:seeAlso iac:LeastPrivilege .
+
+iac:WarnPublicData a hh:Rule ; hh:appliesTo iac:PublicDataAccess ; hh:severity "warn" ;
+    hh:message "This makes data or a service reachable from the internet. Disable public access and use private endpoints, unless public access is a stated requirement." ;
+    hh:seeAlso iac:LeastPrivilege .
+
+iac:WarnWeakTransport a hh:Rule ; hh:appliesTo iac:WeakTransport ; hh:severity "warn" ;
+    hh:message "Require HTTPS and TLS 1.2 or higher; turn off FTP and non-SSL ports." ;
+    hh:seeAlso iac:LeastPrivilege .
+
+iac:WarnEncryptionOff a hh:Rule ; hh:appliesTo iac:EncryptionOff ; hh:severity "warn" ;
+    hh:message "Keep encryption at rest on (platform keys at least, customer-managed keys where required)." ;
+    hh:seeAlso iac:LeastPrivilege .
+
+iac:WarnLocalAuth a hh:Rule ; hh:appliesTo iac:LocalAuthEnabled ; hh:severity "warn" ;
+    hh:message "Prefer Entra ID / IAM with managed identities over admin users, shared keys, local accounts and passwords. Disable local auth where the service supports it." ;
+    hh:seeAlso iac:LeastPrivilege , iac:SecretReference .
+
+iac:WarnPrivileged a hh:Rule ; hh:appliesTo iac:PrivilegedContainer ; hh:severity "warn" ;
+    hh:message "Run containers as non-root with allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, dropped capabilities and no host namespaces or hostPath, unless this workload really needs it." ;
+    hh:seeAlso iac:LeastPrivilege .
+
+iac:WarnWildcardPermission a hh:Rule ; hh:appliesTo iac:WildcardPermission ; hh:severity "warn" ;
+    hh:message "Grant the narrowest role at the narrowest scope: specific actions instead of *, a data-plane or reader role instead of Owner/Contributor, a namespaced Role instead of cluster-admin." ;
+    hh:seeAlso iac:LeastPrivilege .
+
+# warn: versions
+
+iac:WarnUnpinned a hh:Rule ; hh:appliesTo iac:UnpinnedVersion ; hh:severity "warn" ;
+    hh:message "Pin versions: ~> constraints on providers with a committed .terraform.lock.hcl, version on registry modules, ?ref=<tag> on git modules, a tag or digest on images (never :latest), and a version instead of state: latest." ;
+    hh:seeAlso iac:PinnedVersions .
+
+iac:WarnPreviewApi a hh:Rule ; hh:appliesTo iac:PreviewApiVersion ; hh:severity "warn" ;
+    hh:message "Use the newest GA API version for this resource type unless a needed property only exists in preview; say which property if so." ;
+    hh:seeAlso iac:PinnedVersions .
+
+iac:WarnOutdatedApi a hh:Rule ; hh:appliesTo iac:OutdatedApiVersion ; hh:severity "warn" ;
+    hh:message "This API, provider or platform version is out of date or removed. Move to the current GA version (check az provider show / the Bicep linter's use-recent-api-versions, kubectl convert / pluto for Kubernetes, the provider upgrade guide for Terraform)." ;
+    hh:seeAlso iac:PinnedVersions .
+
+iac:WarnDeprecatedRuntime a hh:Rule ; hh:appliesTo iac:DeprecatedRuntime ; hh:severity "warn" ;
+    hh:message "This runtime is end of life or close to it. Use a supported LTS version (for example Node 22, Python 3.12+, .NET 8/10, Functions ~4)." ;
+    hh:seeAlso iac:PinnedVersions .

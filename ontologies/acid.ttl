@@ -1,0 +1,330 @@
+# ACID: code that keeps transactions Atomic, Consistent, Isolated and Durable,
+# across SQL databases, document/KV stores, message queues and plain files.
+#
+# Hazards are matched against Write / Edit / MultiEdit / NotebookEdit on code and
+# config files (new text only) and against database CLIs in Bash. Safeguards have
+# no matchers: they name what to do instead and are what rule messages point to.
+# Regexes are Rust regex syntax over the compact tool-input JSON (a newline in a
+# file is a backslash and an n there). Turtle doubles every backslash.
+
+@prefix hh:   <https://herdhound.dev/ns#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix acid: <https://herdhound.dev/ontology/acid#> .
+
+# ---------------------------------------------------------------------------
+# The four properties
+# ---------------------------------------------------------------------------
+
+acid:AcidProperty a owl:Class ;
+    rdfs:label "ACID property" ;
+    rdfs:comment "A guarantee a unit of work must keep. A unit of work is one business operation: everything it writes, in every store, commits together or not at all." .
+
+acid:Atomicity rdfs:subClassOf acid:AcidProperty ;
+    rdfs:label "Atomicity" ;
+    rdfs:comment "All writes of a unit of work happen, or none do. Every path out of a transaction commits or rolls back; a failure is never swallowed halfway." .
+
+acid:Consistency rdfs:subClassOf acid:AcidProperty ;
+    rdfs:label "Consistency" ;
+    rdfs:comment "Every committed state satisfies the invariants: constraints, foreign keys, checks and triggers are enforced by the database, not only by application code." .
+
+acid:Isolation rdfs:subClassOf acid:AcidProperty ;
+    rdfs:label "Isolation" ;
+    rdfs:comment "Concurrent units of work do not see each other's uncommitted data or overwrite each other's updates." .
+
+acid:Durability rdfs:subClassOf acid:AcidProperty ;
+    rdfs:label "Durability" ;
+    rdfs:comment "Once a commit or acknowledgement is reported, the data survives a crash or power loss." .
+
+# ---------------------------------------------------------------------------
+# Hazards, grouped by the property they break
+# ---------------------------------------------------------------------------
+
+acid:AcidHazard a owl:Class ;
+    rdfs:label "ACID hazard" ;
+    rdfs:comment "Code, configuration or a command that can break one of the ACID properties." .
+
+acid:AtomicityHazard rdfs:subClassOf acid:AcidHazard ;
+    rdfs:label "Atomicity hazard" ; rdfs:comment "Can leave a unit of work half-done." .
+acid:ConsistencyHazard rdfs:subClassOf acid:AcidHazard ;
+    rdfs:label "Consistency hazard" ; rdfs:comment "Can commit a state that breaks an invariant." .
+acid:IsolationHazard rdfs:subClassOf acid:AcidHazard ;
+    rdfs:label "Isolation hazard" ; rdfs:comment "Lets concurrent work see or clobber each other's changes." .
+acid:DurabilityHazard rdfs:subClassOf acid:AcidHazard ;
+    rdfs:label "Durability hazard" ; rdfs:comment "Can lose data that was reported as saved." .
+
+acid:GuaranteeWeakening rdfs:subClassOf acid:AcidHazard ;
+    rdfs:label "Guarantee weakening" ;
+    rdfs:comment "A deliberate switch that trades a guarantee for speed. Blocked: only the user can accept that trade." .
+
+# ---------------------------------------------------------------------------
+# Safeguards: what to write instead (no matchers)
+# ---------------------------------------------------------------------------
+
+acid:AcidSafeguard a owl:Class ;
+    rdfs:label "ACID safeguard" ;
+    rdfs:comment "A pattern that keeps the guarantees. Rule messages point here." .
+
+acid:ScopedTransaction rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Scoped transaction" ;
+    rdfs:comment "A transaction whose commit and rollback the language or framework guarantees: Python 'with conn.begin()' / 'with transaction.atomic()', C# 'using var tx = ...; tx.Commit()' (dispose rolls back), Java @Transactional, Prisma $transaction, Knex/Sequelize transaction(async trx => ...), Mongo session.withTransaction, Go 'defer tx.Rollback()' then 'return tx.Commit()'." .
+
+acid:AtomicStatement rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Atomic statement" ;
+    rdfs:comment "Let the store do the read-modify-write in one statement: UPDATE t SET n = n - ? WHERE id = ? AND n >= ?, INSERT ... ON CONFLICT, Django F() expressions, Mongo $inc / findOneAndUpdate, Redis INCRBY / Lua scripts / MULTI." .
+
+acid:PessimisticLock rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Pessimistic lock" ;
+    rdfs:comment "Lock the rows you are about to change inside the transaction: SELECT ... FOR UPDATE, select_for_update(), with_for_update(), LockModeType.PESSIMISTIC_WRITE, UPDLOCK." .
+
+acid:OptimisticConcurrency rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Optimistic concurrency" ;
+    rdfs:comment "A version or rowversion column checked on every update (UPDATE ... WHERE id = ? AND version = ?, EF [ConcurrencyCheck]/[Timestamp], JPA @Version); retry on conflict." .
+
+acid:SafeIsolationLevel rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Safe isolation level" ;
+    rdfs:comment "READ COMMITTED at least; REPEATABLE READ or SERIALIZABLE (with retry on serialization failures) for check-then-act logic." .
+
+acid:EnforcedConstraint rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Enforced constraint" ;
+    rdfs:comment "Invariants as database constraints: NOT NULL, UNIQUE, CHECK, FOREIGN KEY. For bulk loads, load in dependency order or use DEFERRABLE constraints inside the transaction instead of switching checks off." .
+
+acid:VersionedMigration rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Versioned migration" ;
+    rdfs:comment "Schema and data changes go through the project's migration tool, run in a transaction where the database supports transactional DDL, and come with a down/rollback step." .
+
+acid:DurableWriteSetting rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Durable write setting" ;
+    rdfs:comment "Defaults that wait for disk: synchronous_commit on, fsync on, innodb_flush_log_at_trx_commit 1, sync_binlog 1, PRAGMA synchronous FULL with WAL, Mongo w:'majority' j:true, Redis appendonly yes with appendfsync everysec or always." .
+
+acid:TransactionalOutbox rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Transactional outbox" ;
+    rdfs:comment "To change the database and publish a message atomically, insert the message into an outbox table in the same transaction and relay it afterwards. Never commit then publish, or publish then commit." .
+
+acid:IdempotentConsumer rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Idempotent consumer" ;
+    rdfs:comment "Kafka producers with acks=all and enable.idempotence=true; consumers commit offsets manually after processing, and dedupe by message key or a processed-messages table." .
+
+acid:AtomicFileReplace rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Atomic file replace" ;
+    rdfs:comment "Write to a temp file in the same directory, flush and fsync it, then rename over the target: os.replace, File.Replace / File.Move(overwrite: true), Files.move(ATOMIC_MOVE), fs.rename, Go renameio. fsync the directory where the OS needs it." .
+
+acid:ErrorPropagation rdfs:subClassOf acid:AcidSafeguard ;
+    rdfs:label "Error propagation" ;
+    rdfs:comment "A failed write rolls back and rethrows (or returns the error). Catch only what you can handle, and log plus rethrow the rest." .
+
+# ---------------------------------------------------------------------------
+# Hazards with matchers. Code/config files only (not Markdown or text); only the
+# NEW text of an edit is checked, so removing a hazard never triggers a rule.
+# ---------------------------------------------------------------------------
+
+acid:WeakIsolationLevel rdfs:subClassOf acid:IsolationHazard , acid:GuaranteeWeakening ;
+    rdfs:label "Weak isolation level" ;
+    rdfs:comment "READ UNCOMMITTED in any spelling, or NOLOCK / READUNCOMMITTED table hints: dirty reads." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)read[\\s_]*uncommitted\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)nolock\\b)" .
+
+acid:DurabilityKnobOff rdfs:subClassOf acid:DurabilityHazard , acid:GuaranteeWeakening ;
+    rdfs:label "Durability switched off" ;
+    rdfs:comment "Settings that acknowledge a commit before it is on disk: synchronous_commit off, fsync off, UNLOGGED tables, innodb_flush_log_at_trx_commit 0/2, sync_binlog 0, PRAGMA synchronous OFF, journal_mode OFF/MEMORY, DELAYED_DURABILITY, Mongo w:0 or j:false." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)synchronous_commit\\W{1,8}(?:to\\W{1,4})?(?:off|local)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)fsync\\s*=\\s*\\W{0,2}off\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)full_page_writes\\s*=\\s*\\W{0,2}off\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:\\b(?:create|set)\\s+unlogged\\b|(?:\\\\[nrt]|\\b)unlogged\\s+table\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)innodb_flush_log_at_trx_commit\\W{1,6}[02]\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)sync_binlog\\W{1,6}0\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)innodb_doublewrite\\W{1,6}(?:0|off)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)pragma\\s+synchronous\\s*=\\s*(?:off|0)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)pragma\\s+journal_mode\\s*=\\s*(?:off|memory)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)delayed_durability\\s*=\\s*(?:forced|allowed)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:write_?concern\\W{0,24}?(?:\\\\[nrt]|\\b)w\\W{1,6}0\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:write_?concern\\W{0,24}?\\b(?:j|journal)\\W{1,6}false\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)write_?concern\\.(?:unacknowledged|w0)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:mongodb(?:\\+srv)?://[^\\s\"\\\\]*[?&](?:w=0|journal=false)\\b)" .
+
+acid:UnsafeMessageDelivery rdfs:subClassOf acid:DurabilityHazard , acid:GuaranteeWeakening ;
+    rdfs:label "Unsafe message delivery" ;
+    rdfs:comment "Kafka producer acks 0 or 1, idempotence off, consumer auto-commit on, unclean leader election on: messages can be lost or duplicated." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)acks(?:_config)?\\W{1,8}[01]\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)Acks\\.(?:None|Leader)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)enable[._-]?idempotence(?:[._]config)?\\W{1,8}false\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)enable[._-]?auto[._-]?commit(?:[._]config)?\\W{1,8}true\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)unclean[._-]leader[._-]election[._-]enable\\W{1,8}true\\b)" .
+
+acid:ConstraintBypass rdfs:subClassOf acid:ConsistencyHazard , acid:GuaranteeWeakening ;
+    rdfs:label "Constraint bypass" ;
+    rdfs:comment "Turns off integrity enforcement while leaving the schema in place: FOREIGN_KEY_CHECKS=0, UNIQUE_CHECKS=0, PRAGMA foreign_keys=OFF, session_replication_role=replica, DISABLE TRIGGER, NOCHECK CONSTRAINT, DISABLE KEYS." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)foreign_key_checks\\s*=\\s*(?:0|off|false)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)unique_checks\\s*=\\s*(?:0|off)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)pragma\\s+foreign_keys\\s*=\\s*(?:off|0|false|no)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)pragma\\s+ignore_check_constraints\\s*=\\s*(?:on|1|true|yes)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)session_replication_role\\W{1,8}(?:to\\W{1,4})?replica\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)disable\\s+trigger\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)nocheck\\s+constraint\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)disable\\s+keys\\b)" .
+
+acid:RedisPersistenceOff rdfs:subClassOf acid:DurabilityHazard ;
+    rdfs:label "Redis persistence off" ;
+    rdfs:comment "appendonly no or appendfsync no. Fine for a pure cache, data loss for anything else." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)appendonly\\W{1,4}no\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)appendfsync\\W{1,4}no\\b)" .
+
+acid:SchemaConstraintRemoval rdfs:subClassOf acid:ConsistencyHazard ;
+    rdfs:label "Schema constraint removal" ;
+    rdfs:comment "Removes or weakens a constraint: DROP CONSTRAINT / FOREIGN KEY / CHECK / PRIMARY KEY, DROP NOT NULL, NOT VALID, TRUNCATE ... CASCADE, ORM drop/remove-constraint calls, Django db_constraint=False, Prisma relationMode = prisma." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)drop\\s+(?:constraint|foreign\\s+key|check|primary\\s+key)\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)not\\s+valid\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)drop\\s+not\\s+null\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)truncate\\b.{0,160}?(?:\\\\[nrt]|\\b)cascade\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:\\b(?:drop|remove)_?(?:constraint|foreign|unique|check|primary)\\w*\\s*\\()" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)db_constraint\\s*=\\s*False\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:(?:\\\\[nrt]|\\b)relationMode\\s*=\\s*\\W{0,2}prisma\\b)" .
+
+acid:UnbalancedTransaction rdfs:subClassOf acid:AtomicityHazard ;
+    rdfs:label "Unbalanced manual transaction" ;
+    rdfs:comment "A transaction opened by hand (BEGIN, START TRANSACTION, begin(), BeginTransaction(), setAutoCommit(false), startTransaction()) where the rest of the new text has no commit, or (in code) no rollback / abort." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:(?:(?:const|let|var|val|auto|final|[\\w<>\\[\\]?]+)\\s+)?\\w+(?:\\s*,\\s*\\w+)*\\s*:?=\\s*)?(?:await\\s+)?(?:[\\w\\[\\]]+(?:\\(\\))?\\.)+(?:(?i:begin(?:_?tx|_?transaction(?:_?async)?)?|start_transaction)\\s*\\(|transaction\\(\\s*\\)|setAutoCommit\\(\\s*false\\s*\\))(?:(?:[^\"\\\\cC]|\\\\.)|(?:[cC][oO][mM][mM][iI]|[cC][oO][mM][mM]|[cC][oO][mM]|[cC][oO]|[cC])*(?:[cC](?:[^\"\\\\oOcC]|\\\\.)|[cC][oO](?:[^\"\\\\cCmM]|\\\\.)|[cC][oO][mM](?:[^\"\\\\cCmM]|\\\\.)|[cC][oO][mM][mM](?:[^\"\\\\iIcC]|\\\\.)|[cC][oO][mM][mM][iI](?:[^\"\\\\tTcC]|\\\\.)))*(?:[cC][oO][mM][mM][iI]|[cC][oO][mM][mM]|[cC][oO][mM]|[cC][oO]|[cC])*\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:(?:(?:const|let|var|val|auto|final|[\\w<>\\[\\]?]+)\\s+)?\\w+(?:\\s*,\\s*\\w+)*\\s*:?=\\s*)?(?:await\\s+)?(?:[\\w\\[\\]]+(?:\\(\\))?\\.)+(?:(?i:begin(?:_?tx|_?transaction(?:_?async)?)?|start_transaction)\\s*\\(|transaction\\(\\s*\\)|setAutoCommit\\(\\s*false\\s*\\))(?:(?:[^\"\\\\rR]|\\\\.)|(?:[rR][oO][lL][lL][bB][aA][cC]|[rR][oO][lL][lL][bB][aA]|[rR][oO][lL][lL][bB]|[rR][oO][lL][lL]|[rR][oO][lL]|[rR][oO]|[rR])*(?:[rR](?:[^\"\\\\oOrR]|\\\\.)|[rR][oO](?:[^\"\\\\lLrR]|\\\\.)|[rR][oO][lL](?:[^\"\\\\lLrR]|\\\\.)|[rR][oO][lL][lL](?:[^\"\\\\bBrR]|\\\\.)|[rR][oO][lL][lL][bB](?:[^\"\\\\aArR]|\\\\.)|[rR][oO][lL][lL][bB][aA](?:[^\"\\\\cCrR]|\\\\.)|[rR][oO][lL][lL][bB][aA][cC](?:[^\"\\\\kKrR]|\\\\.)))*(?:[rR][oO][lL][lL][bB][aA][cC]|[rR][oO][lL][lL][bB][aA]|[rR][oO][lL][lL][bB]|[rR][oO][lL][lL]|[rR][oO][lL]|[rR][oO]|[rR])*\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?i:begin(?:\\s+(?:tran|transaction|work))?\\s*;|start\\s+transaction\\b|begin\\s+tran(?:saction)?\\b)(?:(?:[^\"\\\\cC]|\\\\.)|(?:[cC][oO][mM][mM][iI]|[cC][oO][mM][mM]|[cC][oO][mM]|[cC][oO]|[cC])*(?:[cC](?:[^\"\\\\oOcC]|\\\\.)|[cC][oO](?:[^\"\\\\cCmM]|\\\\.)|[cC][oO][mM](?:[^\"\\\\cCmM]|\\\\.)|[cC][oO][mM][mM](?:[^\"\\\\iIcC]|\\\\.)|[cC][oO][mM][mM][iI](?:[^\"\\\\tTcC]|\\\\.)))*(?:[cC][oO][mM][mM][iI]|[cC][oO][mM][mM]|[cC][oO][mM]|[cC][oO]|[cC])*\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:await\\s+)?(?:[\\w\\[\\]]+(?:\\(\\))?\\.)+(?:startTransaction|StartTransaction)\\s*\\((?:(?:[^\"\\\\aA]|\\\\.)|(?:[aA][bB][oO][rR]|[aA][bB][oO]|[aA][bB]|[aA])*(?:[aA](?:[^\"\\\\aAbB]|\\\\.)|[aA][bB](?:[^\"\\\\oOaA]|\\\\.)|[aA][bB][oO](?:[^\"\\\\aArR]|\\\\.)|[aA][bB][oO][rR](?:[^\"\\\\tTaA]|\\\\.)))*(?:[aA][bB][oO][rR]|[aA][bB][oO]|[aA][bB]|[aA])*\"" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:await\\s+)?(?:[\\w\\[\\]]+(?:\\(\\))?\\.)+(?:startTransaction|StartTransaction)\\s*\\((?:(?:[^\"\\\\cC]|\\\\.)|(?:[cC][oO][mM][mM][iI]|[cC][oO][mM][mM]|[cC][oO][mM]|[cC][oO]|[cC])*(?:[cC](?:[^\"\\\\oOcC]|\\\\.)|[cC][oO](?:[^\"\\\\cCmM]|\\\\.)|[cC][oO][mM](?:[^\"\\\\cCmM]|\\\\.)|[cC][oO][mM][mM](?:[^\"\\\\iIcC]|\\\\.)|[cC][oO][mM][mM][iI](?:[^\"\\\\tTcC]|\\\\.)))*(?:[cC][oO][mM][mM][iI]|[cC][oO][mM][mM]|[cC][oO][mM]|[cC][oO]|[cC])*\"" .
+
+acid:AutocommitWrite rdfs:subClassOf acid:AtomicityHazard ;
+    rdfs:label "Autocommit switched on" ;
+    rdfs:comment "autocommit=true/1/ON, setAutoCommit(true), sqlite3 isolation_level=None, SQLAlchemy AUTOCOMMIT: every statement commits on its own." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?i:(?:\\\\[nrt]|\\b)auto_?commit\\W{1,6}(?:true|1|on)\\b)|(?:\\\\[nrt]|\\b)isolation_level\\s*=\\s*None\\b|(?i:(?:\\\\[nrt]|\\b)isolation_level\\W{1,6}autocommit\\b))" .
+
+acid:SwallowedDbError rdfs:subClassOf acid:AtomicityHazard ;
+    rdfs:label "Swallowed database error" ;
+    rdfs:comment "Database work followed by an empty catch / except: pass / .catch(() => {}) / suppress(...), or a Go commit/exec result discarded with _ =." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:\\b(?:commit|rollback|save_?changes(?:async)?|execute\\w*|exec(?:context)?|insert\\w*|update\\w*|upsert|bulk_?write|transaction|session|query|flush)\\b).{0,400}?(?:catch\\s*(?:\\([^)]*\\))?\\s*\\{(?:\\s|\\\\[nrt])*\\}|except\\b[^:\\\\]*:(?:\\s|\\\\[nrt])*(?:pass|\\.\\.\\.)\\b|\\.catch\\(\\s*(?:\\(\\s*\\w*\\s*\\)|\\w+)\\s*=>\\s*(?:\\{(?:\\s|\\\\[nrt])*\\}|null|undefined|void\\s+0)\\s*\\)|(?:\\\\[nrt]|\\b)suppress\\(\\s*\\w*(?:Error|Exception)\\b|(?:\\\\[nrt]|\\b)rescue\\s+nil\\b)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)_\\s*(?:,\\s*_\\s*)?=\\s*[\\w.]+\\.(?:Commit|Exec|ExecContext|Save|Insert\\w*|Update\\w*)\\(" .
+
+acid:ReadModifyWriteRace rdfs:subClassOf acid:IsolationHazard ;
+    rdfs:label "Read-modify-write race" ;
+    rdfs:comment "A loaded field changed in application code (x.f += n, x.f = x.f - n) and saved back: concurrent writers overwrite each other (lost update)." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)[A-Za-z_]\\w*\\.\\w+\\s*(?:\\+=|-=|\\*=)\\s*[^;\\\\]{1,60}?.{0,300}?(?i:\\.save\\s*\\(|save_?changes|\\.update\\s*\\(|\\.commit\\s*\\(|session\\.add\\s*\\(|\\.persist\\s*\\(|\\.merge\\s*\\(|\\.put\\s*\\(|\\.replace_?one\\s*\\(|\\.store\\s*\\()" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)[A-Za-z_]\\w*\\.\\w+\\s*=\\s*\\w+\\.\\w+\\s*[-+]\\s*[^;\\\\]{1,60}?.{0,300}?(?i:\\.save\\s*\\(|save_?changes|\\.update\\s*\\(|\\.commit\\s*\\(|session\\.add\\s*\\(|\\.persist\\s*\\(|\\.merge\\s*\\(|\\.put\\s*\\(|\\.replace_?one\\s*\\(|\\.store\\s*\\()" .
+
+acid:NonAtomicFileWrite rdfs:subClassOf acid:AtomicityHazard , acid:DurabilityHazard ;
+    rdfs:label "Non-atomic file write" ;
+    rdfs:comment "Overwrites a state, config or data file in place (writeFile, File.WriteAllText, open(..., 'w'), write_text, Set-Content). A crash mid-write leaves it truncated." ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|java|kt|kts|scala|groovy|gradle|c|h|cc|cpp|cxx|hpp|hh|hxx|m|mm|cs|fs|fsx|vb|go|rs|swift|dart|php|zig|py|pyi|ipynb|rb|rake|sh|bash|zsh|ps1|psm1|pl|pm|r|jl|ex|exs|erl|hs|elm|ml|clj|cljs|lua|sql|prisma|tf|hcl|nix|yaml|yml|toml|ini|cfg|conf|cnf|properties|config|env|json|jsonc|json5|xml|csproj|cmake|bat|cmd)|Dockerfile|Makefile|Procfile)\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:writeFileSync|writeFile|File\\.WriteAll(?:Text|Bytes|Lines)(?:Async)?|Files\\.write(?:String)?|os\\.WriteFile|ioutil\\.WriteFile|fs::write|file_put_contents)\\s*\\(\\s*[^,)]{0,80}?(?i:state|config|settings|manifest|ledger|journal|checkpoint|snapshot|registry|\\.json|\\.db\\b|\\.sqlite|\\.ya?ml|\\.toml|\\.ini)|\\b(?:Set-Content|Out-File)\\b[^|\\\\]{0,80}?(?i:state|config|settings|manifest|ledger|journal|checkpoint|snapshot|registry|\\.json|\\.db\\b|\\.sqlite|\\.ya?ml|\\.toml|\\.ini)|(?:\\\\[nrt]|\\b)open\\(\\s*[^,)]{0,80}?(?i:state|config|settings|manifest|ledger|journal|checkpoint|snapshot|registry|\\.json|\\.db\\b|\\.sqlite|\\.ya?ml|\\.toml|\\.ini)[^,)]{0,40},\\s*(?:mode\\s*=\\s*)?(?:\\\\\"|\\x27)w|\\b\\w*(?i:state|config|settings|manifest|ledger|journal|checkpoint|snapshot|registry|\\.json|\\.db\\b|\\.sqlite|\\.ya?ml|\\.toml|\\.ini)\\w*(?:\\([^)]*\\))?\\.write_(?:text|bytes)\\s*\\()" .
+
+acid:ShellGuaranteeWeakening rdfs:subClassOf acid:GuaranteeWeakening ;
+    rdfs:label "Guarantee weakened from the shell" ;
+    rdfs:comment "A database or Kafka CLI command that sets one of the weakening knobs above." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bread[\\s_]*uncommitted\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bnolock\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bsynchronous_commit\\W{1,8}(?:to\\W{1,4})?(?:off|local)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bfsync\\s*=\\s*\\W{0,2}off\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bfull_page_writes\\s*=\\s*\\W{0,2}off\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\b(?:create|set)\\s+unlogged\\b|\\bunlogged\\s+table\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\binnodb_flush_log_at_trx_commit\\W{1,6}[02]\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bsync_binlog\\W{1,6}0\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\binnodb_doublewrite\\W{1,6}(?:0|off)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bpragma\\s+synchronous\\s*=\\s*(?:off|0)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bpragma\\s+journal_mode\\s*=\\s*(?:off|memory)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bdelayed_durability\\s*=\\s*(?:forced|allowed)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:write_?concern\\W{0,24}?\\bw\\W{1,6}0\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:write_?concern\\W{0,24}?\\b(?:j|journal)\\W{1,6}false\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bwrite_?concern\\.(?:unacknowledged|w0)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:mongodb(?:\\+srv)?://[^\\s\"\\\\]*[?&](?:w=0|journal=false)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\backs(?:_config)?\\W{1,8}[01]\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*\\bAcks\\.(?:None|Leader)\\b" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\benable[._-]?idempotence(?:[._]config)?\\W{1,8}false\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\benable[._-]?auto[._-]?commit(?:[._]config)?\\W{1,8}true\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bunclean[._-]leader[._-]election[._-]enable\\W{1,8}true\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bforeign_key_checks\\s*=\\s*(?:0|off|false)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bunique_checks\\s*=\\s*(?:0|off)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bpragma\\s+foreign_keys\\s*=\\s*(?:off|0|false|no)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bpragma\\s+ignore_check_constraints\\s*=\\s*(?:on|1|true|yes)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bsession_replication_role\\W{1,8}(?:to\\W{1,4})?replica\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bdisable\\s+trigger\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bnocheck\\s+constraint\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bdisable\\s+keys\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bappendonly\\W{1,4}no\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|mongosh|mongo|redis-cli|kafka-configs(?:\\.sh)?|kafka-console-producer(?:\\.sh)?)\\b).*(?i:\\bappendfsync\\W{1,4}no\\b)" .
+
+acid:AdHocDatabaseWrite rdfs:subClassOf acid:ConsistencyHazard ;
+    rdfs:label "Ad-hoc database write" ;
+    rdfs:comment "A database CLI (psql, mysql, sqlcmd, sqlite3, mongosh, redis-cli...) running DML/DDL or a SQL file outside the migration tooling." ;
+    hh:matchTool "Bash|PowerShell" ;
+    hh:matchInput "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|clickhouse-client|duckdb|cockroach\\s+sql)\\b).*(?i:\\b(?:insert|update|delete|drop|alter|truncate|create|grant|revoke|merge|upsert|reindex|vacuum\\s+full)\\b)" ,
+        "(?i:\\b(?:psql|mysql|mariadb|sqlcmd|sqlite3|clickhouse-client|duckdb|cockroach\\s+sql)\\b).*(?:\\s-f\\s|\\s--file|\\s-i\\s|<\\s*\\S+\\.sql|\\.read\\s)" ,
+        "(?i:\\b(?:mongosh|mongo)\\b.*\\.(?:insert|update|delete|remove|drop|replace|bulkWrite|findOneAnd\\w+|createIndex|renameCollection)\\w*\\s*\\()" ,
+        "(?i:\\bredis-cli\\b.*\\b(?:set|del|unlink|flushall|flushdb|hset|hdel|lpush|rpush|sadd|srem|zadd|zrem|expire|rename|config\\s+set|incr\\w*|decr\\w*)\\b)" .
+
+# ---------------------------------------------------------------------------
+# Rules
+# ---------------------------------------------------------------------------
+
+# deny: weakening a guarantee
+
+acid:NoWeakIsolation a hh:Rule ; hh:appliesTo acid:WeakIsolationLevel ; hh:severity "deny" ;
+    hh:message "READ UNCOMMITTED and NOLOCK allow dirty reads. Use READ COMMITTED or stronger; for reports that must not block, use snapshot isolation or a read replica. If the user really wants dirty reads, stop and ask them to make this change." ;
+    hh:seeAlso acid:SafeIsolationLevel .
+
+acid:NoDurabilityOff a hh:Rule ; hh:appliesTo acid:DurabilityKnobOff ; hh:severity "deny" ;
+    hh:message "This setting acknowledges commits before they reach disk, so a crash loses committed data. Keep the durable defaults. If the store is disposable (tests, cache), say so to the user and let them make the change." ;
+    hh:seeAlso acid:DurableWriteSetting .
+
+acid:NoUnsafeDelivery a hh:Rule ; hh:appliesTo acid:UnsafeMessageDelivery ; hh:severity "deny" ;
+    hh:message "Kafka acks 0/1, idempotence off, consumer auto-commit or unclean leader election can lose or duplicate messages. Use acks=all, enable.idempotence=true, and commit offsets manually after processing." ;
+    hh:seeAlso acid:IdempotentConsumer .
+
+acid:NoConstraintBypass a hh:Rule ; hh:appliesTo acid:ConstraintBypass ; hh:severity "deny" ;
+    hh:message "Never switch off foreign keys, unique checks, triggers or constraint checking. Load data in dependency order, or use DEFERRABLE constraints inside one transaction." ;
+    hh:seeAlso acid:EnforcedConstraint .
+
+acid:NoShellWeakening a hh:Rule ; hh:appliesTo acid:ShellGuaranteeWeakening ; hh:severity "deny" ;
+    hh:message "Do not weaken isolation, durability, delivery or constraint checks from the shell. Ask the user to make this change themselves if it is really needed." ;
+    hh:seeAlso acid:GuaranteeWeakening .
+
+# ask: legitimate sometimes, but the user decides
+
+acid:AskRedisPersistence a hh:Rule ; hh:appliesTo acid:RedisPersistenceOff ; hh:severity "ask" ;
+    hh:message "Redis persistence off is only fine for a pure cache. Tell the user whether this instance holds data that cannot be rebuilt." ;
+    hh:seeAlso acid:DurableWriteSetting .
+
+acid:AskConstraintRemoval a hh:Rule ; hh:appliesTo acid:SchemaConstraintRemoval ; hh:severity "ask" ;
+    hh:message "This removes or weakens a database constraint. Put it in a versioned migration, explain which invariant now guards the data instead, and give the down step. NOT VALID constraints must be VALIDATEd in a follow-up." ;
+    hh:seeAlso acid:VersionedMigration .
+
+acid:AskAdHocWrite a hh:Rule ; hh:appliesTo acid:AdHocDatabaseWrite ; hh:severity "ask" ;
+    hh:message "This writes to a database from the shell, outside the migration tooling. Say which database and environment it targets. Prefer a migration; otherwise wrap it in BEGIN ... COMMIT and check the affected row count first." ;
+    hh:seeAlso acid:VersionedMigration .
+
+# warn: heuristic patterns
+
+acid:WarnUnbalancedTransaction a hh:Rule ; hh:appliesTo acid:UnbalancedTransaction ; hh:severity "warn" ;
+    hh:message "A manual transaction is opened here without a commit and a rollback/abort in the same code. Make sure every path, including exceptions, commits or rolls back; better, use a scoped transaction." ;
+    hh:seeAlso acid:ScopedTransaction .
+
+acid:WarnAutocommit a hh:Rule ; hh:appliesTo acid:AutocommitWrite ; hh:severity "warn" ;
+    hh:message "Autocommit makes every statement its own transaction. If this path does more than one write, run them in one explicit, scoped transaction." ;
+    hh:seeAlso acid:ScopedTransaction .
+
+acid:WarnSwallowedError a hh:Rule ; hh:appliesTo acid:SwallowedDbError ; hh:severity "warn" ;
+    hh:message "A database error is swallowed, so the unit of work can end half-done while reporting success. Roll back and rethrow or return the error; never discard a commit or exec result." ;
+    hh:seeAlso acid:ErrorPropagation .
+
+acid:WarnReadModifyWrite a hh:Rule ; hh:appliesTo acid:ReadModifyWriteRace ; hh:severity "warn" ;
+    hh:message "Changing a loaded value in code and saving it back loses concurrent updates. Use an atomic UPDATE (SET n = n - ?), F()/$inc, SELECT ... FOR UPDATE, or a version column." ;
+    hh:seeAlso acid:AtomicStatement , acid:PessimisticLock , acid:OptimisticConcurrency .
+
+acid:WarnNonAtomicFileWrite a hh:Rule ; hh:appliesTo acid:NonAtomicFileWrite ; hh:severity "warn" ;
+    hh:message "Overwriting a state/config/data file in place can leave it truncated after a crash. Write a temp file in the same directory, fsync, then rename it over the target." ;
+    hh:seeAlso acid:AtomicFileReplace .

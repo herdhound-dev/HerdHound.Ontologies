@@ -1,0 +1,362 @@
+# Clean code: SOLID, Clean Code, KISS, YAGNI and DRY.
+#
+# Principles have no matchers. Smells are matched against the NEW text of
+# Write / Edit / MultiEdit / NotebookEdit calls on code files, and every smell
+# names the principle it violates with cc:violates. All rules warn: these are
+# heuristics, so the agent is told and decides, nothing is blocked.
+# Thresholds: 5 parameters, 4 nesting levels, 400 lines per file, 140 characters
+# per line. Regexes are Rust regex syntax over the compact tool-input JSON.
+
+@prefix hh:   <https://herdhound.dev/ns#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix cc:   <https://herdhound.dev/ontology/clean-code#> .
+
+cc:violates a owl:ObjectProperty ;
+    rdfs:label "violates" ;
+    rdfs:comment "Links a code smell to the principle it breaks." ;
+    rdfs:domain cc:CodeSmell ; rdfs:range cc:DesignPrinciple .
+
+# ---------------------------------------------------------------------------
+# Principles
+# ---------------------------------------------------------------------------
+
+cc:DesignPrinciple a owl:Class ;
+    rdfs:label "Design principle" ;
+    rdfs:comment "A rule of thumb that keeps code easy to change. When two conflict, prefer the simpler code (KISS)." .
+
+cc:SolidPrinciple rdfs:subClassOf cc:DesignPrinciple ;
+    rdfs:label "SOLID" ;
+    rdfs:comment "Five principles for object and module design." .
+
+cc:SingleResponsibility rdfs:subClassOf cc:SolidPrinciple ;
+    rdfs:label "Single Responsibility (S)" ;
+    rdfs:comment "A module, class or function has one reason to change: it serves one actor and does one job. Name it after that job." .
+
+cc:OpenClosed rdfs:subClassOf cc:SolidPrinciple ;
+    rdfs:label "Open/Closed (O)" ;
+    rdfs:comment "Add behaviour by adding code (a new implementation, handler or strategy), not by editing a switch over types. Polymorphism replaces type checks." .
+
+cc:LiskovSubstitution rdfs:subClassOf cc:SolidPrinciple ;
+    rdfs:label "Liskov Substitution (L)" ;
+    rdfs:comment "Every implementation honours the full contract of its base type: no throwing NotSupported, no empty overrides, no stronger preconditions or weaker postconditions. If it cannot, it is not a subtype; use composition or a narrower interface." .
+
+cc:InterfaceSegregation rdfs:subClassOf cc:SolidPrinciple ;
+    rdfs:label "Interface Segregation (I)" ;
+    rdfs:comment "Clients depend only on the methods they use. Prefer several small role interfaces to one large one." .
+
+cc:DependencyInversion rdfs:subClassOf cc:SolidPrinciple ;
+    rdfs:label "Dependency Inversion (D)" ;
+    rdfs:comment "Policy does not depend on detail. In Clean Architecture, Domain depends on nothing, Application depends on Domain and owns the interfaces (ports), and Infrastructure and Presentation implement them. Dependencies arrive through the constructor, wired in the composition root." .
+
+cc:CleanCodePrinciple rdfs:subClassOf cc:DesignPrinciple ;
+    rdfs:label "Clean Code" ;
+    rdfs:comment "Code is read far more than it is written; optimise for the reader." .
+
+cc:MeaningfulNames rdfs:subClassOf cc:CleanCodePrinciple ;
+    rdfs:label "Meaningful names" ;
+    rdfs:comment "Names reveal intent and domain meaning: unpaidInvoices, not data2; retryDelay, not tmp. Classes are nouns, functions are verbs." .
+
+cc:SmallUnits rdfs:subClassOf cc:CleanCodePrinciple ;
+    rdfs:label "Small, single-purpose functions" ;
+    rdfs:comment "A function does one thing at one level of abstraction. No flag parameters that switch between two behaviours: write two functions." .
+
+cc:FewArguments rdfs:subClassOf cc:CleanCodePrinciple ;
+    rdfs:label "Few arguments" ;
+    rdfs:comment "At most five parameters, ideally three or fewer. Group related values into a parameter object or value type." .
+
+cc:ShallowNesting rdfs:subClassOf cc:CleanCodePrinciple ;
+    rdfs:label "Shallow nesting" ;
+    rdfs:comment "At most four levels of nesting. Use guard clauses and early returns, and extract inner blocks into named functions." .
+
+cc:NamedConstants rdfs:subClassOf cc:CleanCodePrinciple ;
+    rdfs:label "Named constants" ;
+    rdfs:comment "Numbers with meaning get a name (MaxRetries, SessionTimeout, TimeSpan.FromMinutes(5)) or come from configuration." .
+
+cc:ReadableLines rdfs:subClassOf cc:CleanCodePrinciple ;
+    rdfs:label "Readable lines" ;
+    rdfs:comment "Lines stay under 140 characters; break long expressions into named intermediate values." .
+
+cc:KeepItSimple rdfs:subClassOf cc:DesignPrinciple ;
+    rdfs:label "KISS" ;
+    rdfs:comment "Keep it simple: the most straightforward code that solves today's problem. No clever tricks, no metaprogramming where a plain call works, no pattern for its own sake." .
+
+cc:YouArentGonnaNeedIt rdfs:subClassOf cc:DesignPrinciple ;
+    rdfs:label "YAGNI" ;
+    rdfs:comment "Build only what is needed now. No hooks, options, parameters or abstractions for imagined future requirements." .
+
+cc:DontRepeatYourself rdfs:subClassOf cc:DesignPrinciple ;
+    rdfs:label "DRY" ;
+    rdfs:comment "Every piece of knowledge has one authoritative place. Extract shared logic instead of copying it, but do not merge code that only looks alike and changes for different reasons." .
+
+# ---------------------------------------------------------------------------
+# Smells (matchers below)
+# ---------------------------------------------------------------------------
+
+cc:CodeSmell a owl:Class ;
+    rdfs:label "Code smell" ;
+    rdfs:comment "A surface sign that a principle is probably broken. A smell is a prompt to look, not proof." .
+
+cc:SolidSmell rdfs:subClassOf cc:CodeSmell ; rdfs:label "SOLID smell" ;
+    rdfs:comment "Hints at a broken SOLID principle." .
+cc:CleanCodeSmell rdfs:subClassOf cc:CodeSmell ; rdfs:label "Clean Code smell" ;
+    rdfs:comment "Hurts readability." .
+cc:SimplicitySmell rdfs:subClassOf cc:CodeSmell ; rdfs:label "Simplicity smell" ;
+    rdfs:comment "More complex or speculative than needed (KISS, YAGNI)." .
+cc:DuplicationSmell rdfs:subClassOf cc:CodeSmell ; rdfs:label "Duplication smell" ;
+    rdfs:comment "Knowledge copied instead of shared (DRY)." .
+
+cc:GodClassName rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "God-class name" ;
+    rdfs:comment "A type named *Manager, *Helper(s), *Util(s), *Utilities, *Misc, *Common: a name that admits it has no single responsibility." ;
+    cc:violates cc:SingleResponsibility ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:class|struct|interface|object|module|record|trait)\\s+\\w*(?:Manager|Helpers?|Utils?|Utilities|Misc|Common|Stuff|Everything|God)\\b" .
+
+cc:OversizedFile rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Oversized file" ;
+    rdfs:comment "A file written with more than 400 lines: almost always more than one responsibility." ;
+    cc:violates cc:SingleResponsibility ;
+    hh:matchTool "Write" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"content\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\[^n])*\\\\n){400}" .
+
+cc:TypeSwitch rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Type switch" ;
+    rdfs:comment "Branching on a type or kind field (switch on .Type/.kind/GetType(), chains of instanceof / isinstance / type patterns). Every new type means editing this code." ;
+    cc:violates cc:OpenClosed ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)switch\\s*\\(\\s*[\\w.]*(?:\\.(?:type|kind|Type|Kind)|GetType\\(\\))\\s*\\)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)match\\s+[\\w.]*\\.(?:type|kind)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)instanceof\\b.{0,300}?(?:\\\\[nrt]|\\b)instanceof\\b.{0,300}?(?:\\\\[nrt]|\\b)instanceof\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)isinstance\\(.{0,300}?(?:\\\\[nrt]|\\b)isinstance\\(.{0,300}?(?:\\\\[nrt]|\\b)isinstance\\(" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)type\\(\\w+\\)\\s*(?:==|is)\\s.{0,300}?(?:\\\\[nrt]|\\b)type\\(\\w+\\)\\s*(?:==|is)\\s" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\.GetType\\(\\)\\s*==" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)case\\s+[A-Z]\\w*\\s+[a-z]\\w*\\s*(?:when\\b|:).{0,300}?(?:\\\\[nrt]|\\b)case\\s+[A-Z]\\w*\\s+[a-z]\\w*\\s*(?:when\\b|:).{0,300}?(?:\\\\[nrt]|\\b)case\\s+[A-Z]\\w*\\s+[a-z]\\w*\\s*(?:when\\b|:)" .
+
+cc:RefusedBequest rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Refused bequest" ;
+    rdfs:comment "An implementation that throws NotImplemented/NotSupported/UnsupportedOperation, raises NotImplementedError, panics or overrides with an empty body: callers of the base type can no longer rely on it." ;
+    cc:violates cc:LiskovSubstitution ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)throw\\s+new\\s+(?:\\w+\\.)*(?:NotImplementedException|NotSupportedException|UnsupportedOperationException)\\b|(?:\\\\[nrt]|\\b)raise\\s+NotImplementedError\\b|(?:\\\\[nrt]|\\b)throw\\s+new\\s+Error\\(\\s*\\\\?[\"\\x27`](?i:not\\s+(?:implemented|supported))|(?:\\\\[nrt]|\\b)unimplemented!\\s*\\(|(?:\\\\[nrt]|\\b)panic\\(\\s*\\\\\"(?i:not\\s+(?:implemented|supported))|(?:\\\\[nrt]|\\b)override\\s+(?:async\\s+)?[\\w<>\\[\\]?]+\\s+\\w+\\s*\\([^)]*\\)\\s*\\{(?:\\s|\\\\[nrt])*\\})" .
+
+cc:FatInterface rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Fat interface" ;
+    rdfs:comment "An interface declaring ten or more methods: clients depend on methods they do not use." ;
+    cc:violates cc:InterfaceSegregation ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)interface\\b[^{]*\\{(?:[^{}(]*\\(){10}" .
+
+cc:LayerViolation rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Layer violation" ;
+    rdfs:comment "Code in a Domain, Application or Core folder importing Infrastructure, Persistence, Presentation, an ORM, HTTP client, web or UI framework; or Domain importing Application." ;
+    cc:violates cc:DependencyInversion ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?(?i:[\\\\/.](?:domain|application|core)[\\\\/.])[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:using\\s+(?:static\\s+)?|import\\s+|from\\s+|require\\(\\s*|import\\(\\s*)(?:[^\"\\\\]|\\\\[^nr]){0,80}?(?i:infrastructure|persistence|presentation|\\.api\\b|\\.web\\b|controllers?\\b|entityframework|dapper|npgsql|sqlclient|mongodb\\.driver|stackexchange\\.redis|system\\.net\\.http|aspnetcore|sqlalchemy|django|flask|fastapi|requests\\b|httpx|psycopg|pymongo|redis|boto3|axios|express\\b|@nestjs|prisma|typeorm|sequelize|mongoose|knex|react\\b|vue\\b|@angular|javax\\.persistence|jakarta\\.persistence|springframework\\.(?:web|data|jdbc)|java\\.sql|gorm|database/sql|net/http)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?(?i:[\\\\/.]domain[\\\\/.])[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:using\\s+(?:static\\s+)?|import\\s+|from\\s+|require\\(\\s*|import\\(\\s*)(?:[^\"\\\\]|\\\\[^nr]){0,80}?(?i:\\.application\\b|[\\\\/]application[\\\\/])" .
+
+cc:ConcreteDependency rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Concrete dependency" ;
+    rdfs:comment "Instantiating infrastructure or collaborators directly (new HttpClient(), new SqlConnection(), new OrderRepository(), self.repo = OrderRepository()) instead of receiving an abstraction." ;
+    cc:violates cc:DependencyInversion ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)new\\s+(?:\\w+\\.)*(?:SqlConnection|NpgsqlConnection|MySqlConnection|SqliteConnection|HttpClient|SmtpClient|MongoClient|RestClient|WebClient|\\w+DbContext|\\w+Repository|\\w+Service|\\w+Gateway|\\w+Client)\\s*\\(" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)self\\.\\w+\\s*=\\s*[A-Z]\\w*(?:Repository|Service|Client|Gateway|Connection|Session)\\(" .
+
+cc:ServiceLocator rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Service locator" ;
+    rdfs:comment "Pulling dependencies from a container at run time (GetRequiredService<T>, Resolve<T>, getBean, ServiceLocator): hides dependencies." ;
+    cc:violates cc:DependencyInversion ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)ServiceLocator\\b|\\.GetRequiredService<|\\.GetService<|\\.GetService\\(\\s*typeof|(?:\\\\[nrt]|\\b)Resolve<\\w|\\.getBean\\(|\\b(?:container|Container|kernel|injector)\\.(?:resolve|Resolve|get|Get)[<(])" .
+
+cc:StaticSingleton rdfs:subClassOf cc:SolidSmell ;
+    rdfs:label "Static singleton" ;
+    rdfs:comment "A hand-rolled singleton (static Instance, getInstance(), _instance = None, __new__): global state that cannot be substituted." ;
+    cc:violates cc:DependencyInversion ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|\\b)static\\s+(?:readonly\\s+)?(?:\\w+\\s+)?[\\w<>]+\\s+_?[iI]nstance\\b|(?:\\\\[nrt]|\\b)getInstance\\s*\\(\\s*\\)|(?:\\\\[nrt]|\\b)_instance\\s*=\\s*None\\b|(?:\\\\[nrt]|\\b)__new__\\s*\\(\\s*cls)" .
+
+cc:LongParameterList rdfs:subClassOf cc:CleanCodeSmell ;
+    rdfs:label "Long parameter list" ;
+    rdfs:comment "A function or constructor declared with more than five parameters." ;
+    cc:violates cc:FewArguments ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)def\\s+\\w+\\s*\\(\\s*(?:self|cls)\\s*,(?:[^(),;{}]*,){5}[^();{}]*\\)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)def\\s+\\w+\\s*\\(\\s*[abd-rt-zA-Z_*](?:[^(),;{}]*,){5}[^();{}]*\\)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:function|func|fn|fun|sub)\\s+\\w+\\s*(?:<[^>()]*>)?\\((?:[^(),;{}]*,){5}[^();{}]*\\)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:public|private|protected|internal|static|override|virtual|async|abstract)\\s+[\\w<>\\[\\]?,.\\s]*?\\w+\\s*(?:<[^>()]*>)?\\((?:[^(),;{}]*,){5}[^();{}]*\\)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)constructor\\s*\\((?:[^(),;{}]*,){5}[^();{}]*\\)" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\w+\\s*=\\s*(?:async\\s*)?\\((?:[^(),;{}]*,){5}[^();{}]*\\)\\s*(?::[^=;]{1,40})?=>" .
+
+cc:DeepNesting rdfs:subClassOf cc:CleanCodeSmell ;
+    rdfs:label "Deep nesting" ;
+    rdfs:comment "A control statement more than four levels deep inside a function (by indentation)." ;
+    cc:violates cc:ShallowNesting ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?: {24,}|(?:\\\\t){6,})(?:if|for|foreach|while|switch|match|try|elif|else\\s+if|with|do|catch|except)\\b" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?: {10,}|(?:\\\\t){6,})(?:if|for|foreach|while|switch|match|try|elif|else\\s+if|with|do|catch|except)\\b" .
+
+cc:BooleanFlagParameter rdfs:subClassOf cc:CleanCodeSmell ;
+    rdfs:label "Boolean flag parameter" ;
+    rdfs:comment "A declared bool parameter: the function does two things and the flag picks one." ;
+    cc:violates cc:SmallUnits ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:def|function|func|fn|fun|constructor)\\b|\\b(?:public|private|protected|internal|static|override|virtual|async)\\s+[\\w<>\\[\\]?,.\\s]*?\\w+\\s*)\\s*\\w*\\s*\\([^()]*?\\b(?:bool|boolean|Boolean)\\s+\\w+\\s*[,)=]" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\b(?:def|function|func|fn|fun|constructor)\\b|\\b(?:public|private|protected|internal|static|override|virtual|async)\\s+[\\w<>\\[\\]?,.\\s]*?\\w+\\s*)\\s*\\w*\\s*\\([^()]*?\\b\\w+\\??\\s*:\\s*(?:bool|boolean)\\b" .
+
+cc:VagueName rdfs:subClassOf cc:CleanCodeSmell ;
+    rdfs:label "Vague name" ;
+    rdfs:comment "Names that say nothing: tmp, temp, foo, bar, stuff, thing, obj, data2, x1, result2, myThing, doStuff, processData." ;
+    cc:violates cc:MeaningfulNames ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:var|let|const|val|auto|int|string|object|dynamic|final)\\s+(?:tmp\\d*|temp\\d*|foo|bar|baz|qux|stuff|things?|obj\\d*|data\\d+|x\\d|val\\d|var\\d|result\\d+|my[A-Z]\\w*)\\s*[=:;]" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|rb|lua|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:\\s|\\\\t)*(?:tmp\\d*|temp\\d*|foo|bar|baz|qux|stuff|things?|obj\\d*|data\\d+|x\\d|val\\d|var\\d|result\\d+|my[A-Z]\\w*)\\s*=[^=]" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:def|function|func|fn)\\s+(?:do_?stuff|do_?it|handle_?it|process_?data|foo|bar|baz|(?:tmp\\d*|temp\\d*|foo|bar|baz|qux|stuff|things?|obj\\d*|data\\d+|x\\d|val\\d|var\\d|result\\d+|my[A-Z]\\w*))\\s*\\(" .
+
+cc:MagicNumber rdfs:subClassOf cc:CleanCodeSmell ;
+    rdfs:label "Magic number" ;
+    rdfs:comment "An unnamed numeric literal of two or more digits (other than 10, 100, 1000...) in a comparison, arithmetic or sleep/timeout call." ;
+    cc:violates cc:NamedConstants ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\s(?:[<>]=?|[!=]==?)|\\s[*/%])\\s+-?(?:[2-9]\\d+|1[1-9]\\d*|10+[1-9]\\d*)\\b|\\b(?:Sleep|sleep|setTimeout|setInterval|Delay|delay|wait|time\\.sleep)\\s*\\((?:[^\"\\\\]|\\\\[^nr]){0,40}?\\b(?:[2-9]\\d+|1[1-9]\\d*|10+[1-9]\\d*)\\b" .
+
+cc:LongLine rdfs:subClassOf cc:CleanCodeSmell ;
+    rdfs:label "Long line" ;
+    rdfs:comment "A line longer than 140 characters." ;
+    cc:violates cc:ReadableLines ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:(?:[^\"\\\\]|\\\\.)*?\\\\n)?(?:[^\"\\\\]|\\\\[^nr]){141,}" .
+
+cc:NestedTernary rdfs:subClassOf cc:SimplicitySmell ;
+    rdfs:label "Nested ternary" ;
+    rdfs:comment "A conditional expression inside another (a ? b : c ? d : e, x if p else y if q else z)." ;
+    cc:violates cc:KeepItSimple ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\s\\?\\s[^?:;\\\\]{1,80}\\s:\\s[^?;\\\\]{1,80}\\s\\?\\s[^?:;\\\\]{1,80}\\s:\\s" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\s\\?\\s[^?:;\\\\]{0,80}\\s\\?\\s[^:;\\\\]{1,80}\\s:\\s[^;\\\\]{1,80}\\s:\\s" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\\\[nrt]|\\b)if\\b[^:\\\\]{1,80}(?:\\\\[nrt]|\\b)else\\b[^:\\\\]{1,80}(?:\\\\[nrt]|\\b)if\\b[^:\\\\]{1,80}(?:\\\\[nrt]|\\b)else\\b" .
+
+cc:DynamicEval rdfs:subClassOf cc:SimplicitySmell ;
+    rdfs:label "Dynamic evaluation" ;
+    rdfs:comment "eval, exec, new Function, Invoke-Expression, string setTimeout: code built from strings at run time." ;
+    cc:violates cc:KeepItSimple ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:eval|exec)\\s*\\(" ,
+        "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:(?:\\\\[nrt]|[^.\\w])(?:eval|exec)\\s*\\(|(?:\\\\[nrt]|\\b)new\\s+Function\\s*\\(|(?:\\\\[nrt]|\\b)Invoke-Expression\\b|(?:\\\\[nrt]|\\b)iex\\s|(?:\\\\[nrt]|\\b)setTimeout\\(\\s*\\\\\"|(?:\\\\[nrt]|\\b)compile\\(\\s*\\w+\\s*,\\s*\\\\?[\"\\x27]<string>)" .
+
+cc:ReflectionTrick rdfs:subClassOf cc:SimplicitySmell ;
+    rdfs:label "Reflection trick" ;
+    rdfs:comment "Reflection or metaprogramming to reach members dynamically or bypass access (GetMethod, BindingFlags.NonPublic, setAccessible(true), getattr/setattr with a variable name, Reflect, Proxy, __proto__)." ;
+    cc:violates cc:KeepItSimple ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?:\\.GetMethod\\(|\\.GetProperty\\(|\\.InvokeMember\\(|BindingFlags\\.NonPublic|setAccessible\\(\\s*true|\\.getDeclared(?:Field|Method)\\(|__getattribute__|__dict__\\[|(?:\\\\[nrt]|\\b)setattr\\(\\s*\\w+\\s*,\\s*[a-z_]\\w*\\s*,|(?:\\\\[nrt]|\\b)getattr\\(\\s*\\w+\\s*,\\s*[a-z_]\\w*\\s*[,)]|(?:\\\\[nrt]|\\b)Reflect\\.(?:get|set|apply|construct)\\(|(?:\\\\[nrt]|\\b)Object\\.defineProperty\\(|__proto__|(?:\\\\[nrt]|\\b)new\\s+Proxy\\()" .
+
+cc:OverAbstraction rdfs:subClassOf cc:SimplicitySmell ;
+    rdfs:label "Over-abstraction" ;
+    rdfs:comment "A type name stacking pattern words (FactoryFactory, BuilderProvider, AbstractBaseManager, StrategyFactory)." ;
+    cc:violates cc:KeepItSimple ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:class|interface|struct|trait|type)\\s+\\w*(?:Factory|Provider|Builder|Strategy|Adapter|Decorator|Visitor|Manager|Abstract|Base|Proxy|Facade)\\w*(?:Factory|Provider|Builder|Strategy|Adapter|Decorator|Visitor|Manager|Abstract|Base|Proxy|Facade)\\w*" .
+
+cc:SpeculativeGenerality rdfs:subClassOf cc:SimplicitySmell ;
+    rdfs:label "Speculative generality" ;
+    rdfs:comment "Code justified by a future that has not arrived: 'for future use', 'just in case', 'future-proofing', 'extensibility point'." ;
+    cc:violates cc:YouArentGonnaNeedIt ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?(?i:\\b(?:for\\s+future\\s+use|reserved\\s+for\\s+(?:future|later)|in\\s+case\\s+we\\s+(?:ever\\s+)?need|might\\s+need\\s+(?:it|this)\\s+later|future[- ]proof(?:ing)?|just\\s+in\\s+case|could\\s+be\\s+useful\\s+later|extensibility\\s+point|someday)\\b)" .
+
+cc:CopyPasteName rdfs:subClassOf cc:DuplicationSmell ;
+    rdfs:label "Copy-paste name" ;
+    rdfs:comment "A declaration whose name marks it as a copy of another: fooCopy, foo_copy2, foo_v2, GetOrdersV2, handle_old, process_new, Duplicate, foo2." ;
+    cc:violates cc:DontRepeatYourself ;
+    hh:matchTool "Write|Edit|MultiEdit|NotebookEdit" ;
+    hh:matchInput "\"(?:file_path|notebook_path)\"\\s*:\\s*\"[^\"]*?[^\"]*(?i:\\.(?:py|pyi|cs|java|kt|kts|scala|groovy|go|rs|php|swift|c|h|cc|cpp|cxx|hpp|hh|m|mm|fs|vb|ps1|psm1|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|rb|lua|dart|ex|exs))\".*?\"(?:content|new_string|new_source)\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?\\b(?:def|function|func|fn|fun|class|void|public|private|protected|internal|static)\\s+(?:[\\w<>\\[\\]?]+\\s+)?\\w+?(?:Copy\\d*|_copy\\d*|_v\\d+|V\\d+|_old|_new\\d*|New\\d+|_dup|Duplicate|_bak|_backup)\\s*[(<:{]" .
+
+# ---------------------------------------------------------------------------
+# Rules (all warn)
+# ---------------------------------------------------------------------------
+
+cc:WarnGodClass a hh:Rule ; hh:appliesTo cc:GodClassName ; hh:severity "warn" ;
+    hh:message "SRP: a *Manager/*Helper/*Utils name means the type has no single job. Name it after its one responsibility, or split it (e.g. InvoiceNumberFormatter, not InvoiceHelper)." ;
+    hh:seeAlso cc:SingleResponsibility .
+
+cc:WarnOversizedFile a hh:Rule ; hh:appliesTo cc:OversizedFile ; hh:severity "warn" ;
+    hh:message "SRP: this file has more than 400 lines. Split it by responsibility into smaller files or modules." ;
+    hh:seeAlso cc:SingleResponsibility .
+
+cc:WarnTypeSwitch a hh:Rule ; hh:appliesTo cc:TypeSwitch ; hh:severity "warn" ;
+    hh:message "OCP: branching on a type or kind means editing this code for every new case. Move the behaviour into the types (polymorphism), a strategy map, or one handler per type." ;
+    hh:seeAlso cc:OpenClosed .
+
+cc:WarnRefusedBequest a hh:Rule ; hh:appliesTo cc:RefusedBequest ; hh:severity "warn" ;
+    hh:message "LSP: an implementation that throws NotImplemented/NotSupported or overrides with nothing breaks callers of the base type. Implement it fully, narrow the interface, or use composition. For an abstract method use the language's abstract keyword or @abstractmethod." ;
+    hh:seeAlso cc:LiskovSubstitution , cc:InterfaceSegregation .
+
+cc:WarnFatInterface a hh:Rule ; hh:appliesTo cc:FatInterface ; hh:severity "warn" ;
+    hh:message "ISP: this interface has ten or more methods. Split it into role interfaces that each client actually needs." ;
+    hh:seeAlso cc:InterfaceSegregation .
+
+cc:WarnLayerViolation a hh:Rule ; hh:appliesTo cc:LayerViolation ; hh:severity "warn" ;
+    hh:message "DIP / Clean Architecture: Domain and Application must not import Infrastructure, Presentation, ORMs, HTTP or UI frameworks, and Domain must not import Application. Define an interface (port) in Application and implement it in Infrastructure." ;
+    hh:seeAlso cc:DependencyInversion .
+
+cc:WarnConcreteDependency a hh:Rule ; hh:appliesTo cc:ConcreteDependency ; hh:severity "warn" ;
+    hh:message "DIP: do not new up infrastructure or collaborators inside a class. Take an abstraction through the constructor and register the concrete type in the composition root (IHttpClientFactory for HttpClient). Fine in tests and in the composition root itself." ;
+    hh:seeAlso cc:DependencyInversion .
+
+cc:WarnServiceLocator a hh:Rule ; hh:appliesTo cc:ServiceLocator ; hh:severity "warn" ;
+    hh:message "DIP: resolving from the container hides dependencies. Inject them through the constructor; resolve only in the composition root (Program.cs, main, app factory)." ;
+    hh:seeAlso cc:DependencyInversion .
+
+cc:WarnStaticSingleton a hh:Rule ; hh:appliesTo cc:StaticSingleton ; hh:severity "warn" ;
+    hh:message "DIP: a hand-rolled singleton is global state that cannot be replaced in tests. Register a single instance in the DI container and inject it." ;
+    hh:seeAlso cc:DependencyInversion .
+
+cc:WarnLongParameterList a hh:Rule ; hh:appliesTo cc:LongParameterList ; hh:severity "warn" ;
+    hh:message "Clean Code: more than five parameters. Group related values into a parameter object or value type, or split the function." ;
+    hh:seeAlso cc:FewArguments .
+
+cc:WarnDeepNesting a hh:Rule ; hh:appliesTo cc:DeepNesting ; hh:severity "warn" ;
+    hh:message "Clean Code: nesting deeper than four levels. Use guard clauses and early returns, invert conditions, or extract the inner block into a named function." ;
+    hh:seeAlso cc:ShallowNesting .
+
+cc:WarnFlagParameter a hh:Rule ; hh:appliesTo cc:BooleanFlagParameter ; hh:severity "warn" ;
+    hh:message "Clean Code: a boolean parameter usually means the function does two things. Split it into two well-named functions, or use an enum when there really are modes." ;
+    hh:seeAlso cc:SmallUnits .
+
+cc:WarnVagueName a hh:Rule ; hh:appliesTo cc:VagueName ; hh:severity "warn" ;
+    hh:message "Clean Code: name it after what it means in the domain (pendingOrders, retryDelay), not tmp, foo, obj, data2 or doStuff." ;
+    hh:seeAlso cc:MeaningfulNames .
+
+cc:WarnMagicNumber a hh:Rule ; hh:appliesTo cc:MagicNumber ; hh:severity "warn" ;
+    hh:message "Clean Code: give this number a name (a constant, enum, TimeSpan/Duration or configuration value) so the reader knows what it means." ;
+    hh:seeAlso cc:NamedConstants .
+
+cc:WarnLongLine a hh:Rule ; hh:appliesTo cc:LongLine ; hh:severity "warn" ;
+    hh:message "Clean Code: a line is longer than 140 characters. Break it up with named intermediate values or one argument per line." ;
+    hh:seeAlso cc:ReadableLines .
+
+cc:WarnNestedTernary a hh:Rule ; hh:appliesTo cc:NestedTernary ; hh:severity "warn" ;
+    hh:message "KISS: nested conditional expressions are hard to read. Use if/else with early returns, a switch expression, or a lookup table." ;
+    hh:seeAlso cc:KeepItSimple .
+
+cc:WarnDynamicEval a hh:Rule ; hh:appliesTo cc:DynamicEval ; hh:severity "warn" ;
+    hh:message "KISS: do not build and run code from strings (it is also an injection risk). Use a plain function call, a dispatch table, or a parser." ;
+    hh:seeAlso cc:KeepItSimple .
+
+cc:WarnReflection a hh:Rule ; hh:appliesTo cc:ReflectionTrick ; hh:severity "warn" ;
+    hh:message "KISS: reflection and metaprogramming hide what the code does and break refactoring tools. Call the member directly, or use an interface or explicit mapping. Bypassing private access also breaks encapsulation." ;
+    hh:seeAlso cc:KeepItSimple .
+
+cc:WarnOverAbstraction a hh:Rule ; hh:appliesTo cc:OverAbstraction ; hh:severity "warn" ;
+    hh:message "KISS: stacked pattern names (FactoryFactory, BuilderProvider, AbstractBaseManager) signal abstraction for its own sake. Start with the simplest concrete type and add a layer only when a second real use needs it." ;
+    hh:seeAlso cc:KeepItSimple , cc:YouArentGonnaNeedIt .
+
+cc:WarnSpeculative a hh:Rule ; hh:appliesTo cc:SpeculativeGenerality ; hh:severity "warn" ;
+    hh:message "YAGNI: do not add code, options or hooks for a future that has not been asked for. Remove it; it can be added when it is needed." ;
+    hh:seeAlso cc:YouArentGonnaNeedIt .
+
+cc:WarnCopyPaste a hh:Rule ; hh:appliesTo cc:CopyPasteName ; hh:severity "warn" ;
+    hh:message "DRY: a name like fooCopy, foo_v2, foo_old or foo2 means duplicated logic. Change the original, or extract the shared part and parameterise the difference." ;
+    hh:seeAlso cc:DontRepeatYourself .
